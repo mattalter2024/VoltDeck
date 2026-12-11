@@ -1,10 +1,15 @@
-name: Build & Test VoltDeck
+name: Build, Test & Release VoltDeck
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  release:
+    types: [ published ]
+
+permissions:
+  contents: write
 
 jobs:
   build-and-test:
@@ -20,7 +25,7 @@ jobs:
       - name: Run unit tests
         run: dotnet test --configuration Release --verbosity normal
 
-      - name: Publish Windows x64 single-file binary
+      - name: Publish Lite single-file Windows x64 executable
         run: >
           dotnet publish src/VoltDeck.App/VoltDeck.App.csproj
           -c Release -r win-x64
@@ -28,10 +33,52 @@ jobs:
           -p:PublishSingleFile=true
           -p:DebugType=none
           -p:DebugSymbols=false
-          -o dist/win-x64
+          -o dist/single-lite
 
-      - name: Upload VoltDeck artifact
+      - name: Publish Standalone self-contained Windows x64 executable
+        run: >
+          dotnet publish src/VoltDeck.App/VoltDeck.App.csproj
+          -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -o dist/standalone
+
+      - name: Package release zip archives
+        run: |
+          python3 - << 'EOF'
+          import zipfile
+          with zipfile.ZipFile('dist/VoltDeck-AeroX16-Lite-win-x64.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+              z.write('dist/single-lite/VoltDeck.exe', 'VoltDeck.exe')
+              z.write('README.md', 'README.md')
+              z.write('LICENSE', 'LICENSE')
+              z.write('docs/GIMATE_REVIEW.md', 'GIMATE_REVIEW.md')
+          with zipfile.ZipFile('dist/VoltDeck-AeroX16-Standalone-win-x64.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+              z.write('dist/standalone/VoltDeck.exe', 'VoltDeck.exe')
+              z.write('README.md', 'README.md')
+              z.write('LICENSE', 'LICENSE')
+              z.write('docs/GIMATE_REVIEW.md', 'GIMATE_REVIEW.md')
+          EOF
+
+      - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VoltDeck-win-x64
-          path: dist/win-x64/VoltDeck.exe
+          name: VoltDeck-win-x64-builds
+          path: |
+            dist/standalone/VoltDeck.exe
+            dist/VoltDeck-AeroX16-Lite-win-x64.zip
+            dist/VoltDeck-AeroX16-Standalone-win-x64.zip
+
+      - name: Attach binaries to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            dist/standalone/VoltDeck.exe \
+            dist/VoltDeck-AeroX16-Standalone-win-x64.zip \
+            dist/VoltDeck-AeroX16-Lite-win-x64.zip \
+            --clobber
