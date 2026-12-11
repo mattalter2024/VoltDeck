@@ -15,6 +15,7 @@ public sealed class ProfileOrchestrator : IDisposable
     private readonly ISettingsStore _settingsStore;
     private readonly KeyboardBacklightEngine? _keyboardEngine;
     private readonly ITuningController? _tuningController;
+    private readonly FanCurveEngine? _fanEngine;
     private readonly SemaphoreSlim _applyLock = new(1, 1);
     private readonly List<ActionLogEntry> _logs = [];
     private readonly object _logSync = new();
@@ -32,7 +33,8 @@ public sealed class ProfileOrchestrator : IDisposable
         IPowerManager powerManager,
         ISettingsStore settingsStore,
         KeyboardBacklightEngine? keyboardEngine = null,
-        ITuningController? tuningController = null)
+        ITuningController? tuningController = null,
+        FanCurveEngine? fanEngine = null)
     {
         _gpuController = gpuController;
         _displayController = displayController;
@@ -40,6 +42,7 @@ public sealed class ProfileOrchestrator : IDisposable
         _settingsStore = settingsStore;
         _keyboardEngine = keyboardEngine;
         _tuningController = tuningController;
+        _fanEngine = fanEngine;
         _settings = _settingsStore.Load();
 
         if (_settings.PendingTuningCrashGuard)
@@ -57,10 +60,17 @@ public sealed class ProfileOrchestrator : IDisposable
             _keyboardEngine.WatchdogEnabled = _settings.ReapplyKeyboardOnWakeAndWatchdog;
             _keyboardEngine.StatusMessage += (_, msg) => Log("Keyboard", msg);
         }
+
+        if (_fanEngine is not null)
+        {
+            _fanEngine.ApplySettings(_settings.Fans, applyImmediately: false);
+            _fanEngine.StatusMessage += (_, msg) => Log("Fan", msg);
+        }
     }
 
     public AppSettings Settings => _settings;
     public KeyboardBacklightEngine? KeyboardEngine => _keyboardEngine;
+    public FanCurveEngine? FanEngine => _fanEngine;
     public bool IsManualOverrideActive => _manualOverrideActive;
     public bool CrashGuardTrippedOnStartup => _crashGuardTrippedOnStartup;
     public PowerSource LastPowerSource => _lastPowerSource;
@@ -94,6 +104,11 @@ public sealed class ProfileOrchestrator : IDisposable
                 _keyboardEngine.ApplySettings(initialProfile.Keyboard, forceHardwareWrite: true);
             }
             _keyboardEngine.Start();
+        }
+
+        if (_fanEngine is not null)
+        {
+            _fanEngine.Start();
         }
 
         Log("System", $"VoltDeck (AERO X16 Edition) initialized. Power: {status.PowerSource} ({status.BatteryPercent}%).");
@@ -226,6 +241,22 @@ public sealed class ProfileOrchestrator : IDisposable
                 RecordResult(result, "Power", planRes);
             }
 
+            // 8. Cooling / Fan Mode
+            if (profile.ApplyFanMode && _fanEngine is not null)
+            {
+                var fanRes = _fanEngine.SetMode(profile.FanMode);
+                if (fanRes.Success)
+                {
+                    result.AppliedActions.Add(fanRes.Message);
+                    Log("Fan", fanRes.Message);
+                }
+                else
+                {
+                    result.Warnings.Add(fanRes.Message);
+                    Log("Fan", $"Note: {fanRes.Message}");
+                }
+            }
+
             StateChanged?.Invoke(this, EventArgs.Empty);
             return result;
         }
@@ -356,6 +387,45 @@ public sealed class ProfileOrchestrator : IDisposable
 
         var res = _keyboardEngine.ApplySettings(keyboardSettings, forceHardwareWrite: true);
         Log("Keyboard", res.Message, !res.Success);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return res;
+    }
+
+    public OperationResult ApplyManualFanSettings(FanCurveSettings fanSettings)
+    {
+        _settings.Fans = fanSettings.Clone();
+        _settingsStore.Save(_settings);
+
+        if (_fanEngine is null)
+            return OperationResult.Fail("Fan controller is not initialized.");
+
+        var res = _fanEngine.ApplySettings(_settings.Fans, applyImmediately: true);
+        if (res.Success && _settings.RespectManualOverrideUntilPowerChange)
+        {
+            _manualOverrideActive = true;
+        }
+        Log("Fan", res.Message, !res.Success);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return res;
+    }
+
+    public OperationResult ApplyManualFanMode(FanControlMode mode)
+    {
+        var next = _settings.Fans.Clone();
+        next.Mode = mode;
+        return ApplyManualFanSettings(next);
+    }
+
+    public OperationResult RestoreAutoFans()
+    {
+        _settings.Fans.Mode = FanControlMode.Auto;
+        _settingsStore.Save(_settings);
+
+        if (_fanEngine is null)
+            return OperationResult.Ok("Fans left under BIOS automatic control.");
+
+        var res = _fanEngine.RestoreAutoNow();
+        Log("Fan", res.Message, !res.Success);
         StateChanged?.Invoke(this, EventArgs.Empty);
         return res;
     }
@@ -572,6 +642,13 @@ public sealed class ProfileOrchestrator : IDisposable
             Log("Keyboard", $"Restored AERO X16 keyboard backlight after sleep resume: {res.Message}", !res.Success);
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        if (_fanEngine is not null && _settings.Fans.Mode != FanControlMode.Auto)
+        {
+            var res = _fanEngine.ApplySettings(_settings.Fans, applyImmediately: true);
+            Log("Fan", $"Re-synced fan mode ({_settings.Fans.Mode}) after sleep resume: {res.Message}", !res.Success);
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private static int SelectClosestSupportedRefreshRate(int desiredHz, IReadOnlyList<int> supported)
@@ -617,6 +694,7 @@ public sealed class ProfileOrchestrator : IDisposable
         _powerManager.SystemResumed -= OnSystemResumed;
         _powerManager.StopMonitoring();
         _keyboardEngine?.Dispose();
+        _fanEngine?.Dispose();
         _applyLock.Dispose();
     }
 }

@@ -51,6 +51,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add("GPU: Standard (Hybrid)", null, async (_, _) => await _orchestrator.ApplyManualGpuModeAsync(GpuMode.Standard));
         menu.Items.Add("GPU: Performance", null, async (_, _) => await _orchestrator.ApplyManualGpuModeAsync(GpuMode.Performance));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Fans: Auto (BIOS)", null, (_, _) => _orchestrator.RestoreAutoFans());
+        menu.Items.Add("Fans: Custom Curve", null, (_, _) => _orchestrator.ApplyManualFanMode(FanControlMode.CustomCurve));
+        menu.Items.Add("Fans: Turbo 100%", null, (_, _) => _orchestrator.ApplyManualFanMode(FanControlMode.Turbo));
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Keyboard: Toggle Backlight On / Off", null, (_, _) => _orchestrator.KeyboardEngine?.ToggleOnOff());
         menu.Items.Add("Apply On-Power (AC) Profile", null, async (_, _) =>
             await _orchestrator.ApplyProfileAsync(_orchestrator.Settings.PluggedInProfile, PowerSource.PluggedIn, "Tray menu", true));

@@ -34,6 +34,9 @@ internal sealed class ProfileEditorPanel : Panel
     private readonly CheckBox _applyPlanCheck;
     private readonly ComboBox _planCombo;
 
+    private readonly CheckBox _applyFanModeCheck;
+    private readonly ComboBox _fanModeCombo;
+
     private readonly Button _applyNowButton;
 
     private static readonly (string Label, int Minutes)[] SleepPresets =
@@ -196,8 +199,8 @@ internal sealed class ProfileEditorPanel : Panel
         _kbTimeoutCombo.SelectedIndex = 2;
         AddRow(grid, "Keyboard Idle Timeout", _kbTimeoutCombo);
 
-        // --- SYSTEM POWER ---
-        AddSectionHeader(grid, "WINDOWS POWER");
+        // --- SYSTEM POWER & COOLING ---
+        AddSectionHeader(grid, "WINDOWS POWER & COOLING");
 
         _applyPlanCheck = Theme.CreateDarkCheckBox("Windows Power Plan");
         _applyPlanCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
@@ -205,6 +208,13 @@ internal sealed class ProfileEditorPanel : Panel
         _planCombo.Items.AddRange(["Power Saver", "Balanced", "High Performance"]);
         _planCombo.SelectedIndex = 1;
         AddRowControl(grid, _applyPlanCheck, _planCombo);
+
+        _applyFanModeCheck = Theme.CreateDarkCheckBox("Cooling / Fan Mode");
+        _applyFanModeCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
+        _fanModeCombo = Theme.CreateDarkComboBox(200);
+        _fanModeCombo.Items.AddRange(["Auto (BIOS)", "Silent", "Balanced", "Turbo (100%)", "Custom Curve"]);
+        _fanModeCombo.SelectedIndex = 0;
+        AddRowControl(grid, _applyFanModeCheck, _fanModeCombo);
 
         // Apply now action
         _applyNowButton = Theme.CreateActionButton("Test & Apply This Profile Now", Theme.AccentCyan, height: 38);
@@ -247,6 +257,9 @@ internal sealed class ProfileEditorPanel : Panel
         _applyPlanCheck.Checked = profile.ApplyPowerPlan;
         _planCombo.SelectedIndex = (int)profile.PowerPlan;
 
+        _applyFanModeCheck.Checked = profile.ApplyFanMode;
+        _fanModeCombo.SelectedIndex = Math.Clamp((int)profile.FanMode, 0, 4);
+
         UpdateEnabledStates();
     }
 
@@ -274,7 +287,9 @@ internal sealed class ProfileEditorPanel : Panel
                 IdleTimeoutSeconds = KeyboardTimeoutPresets[Math.Clamp(_kbTimeoutCombo.SelectedIndex, 0, KeyboardTimeoutPresets.Length - 1)].Seconds
             },
             ApplyPowerPlan = _applyPlanCheck.Checked,
-            PowerPlan = (WindowsPowerPlan)Math.Clamp(_planCombo.SelectedIndex, 0, 2)
+            PowerPlan = (WindowsPowerPlan)Math.Clamp(_planCombo.SelectedIndex, 0, 2),
+            ApplyFanMode = _applyFanModeCheck.Checked,
+            FanMode = (FanControlMode)Math.Clamp(_fanModeCombo.SelectedIndex, 0, 4)
         };
     }
 
@@ -319,6 +334,7 @@ internal sealed class ProfileEditorPanel : Panel
         _kbTimeoutCombo.Enabled = kbNotOff;
 
         _planCombo.Enabled = _applyPlanCheck.Checked;
+        _fanModeCombo.Enabled = _applyFanModeCheck.Checked;
     }
 
     private void SelectRefreshRate(int hz)

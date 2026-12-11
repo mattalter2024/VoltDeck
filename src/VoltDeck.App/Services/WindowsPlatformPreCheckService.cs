@@ -163,6 +163,16 @@ public sealed class WindowsPlatformPreCheckService : IPlatformPreCheckService
                 "No running Gigabyte/GiMATE background services detected."));
         }
 
+        // 8. Gigabyte ACPI-WMI Fan & Thermal Probes
+        bool gbFanWmi = WindowsFanAndThermalController.IsGigabyteWmiFanControlAvailable();
+        checks.Add(new PreCheckItem(
+            "Cooling",
+            gbFanWmi ? "Gigabyte ACPI-WMI Fan Control Ready" : "Standard Thermal Probes (Read-Only Fans)",
+            gbFanWmi ? PreCheckSeverity.Pass : PreCheckSeverity.Warning,
+            gbFanWmi
+                ? "root\\WMI GB_WMIACPI_Set/Get detected — live CPU/GPU RPM telemetry, EC thermal probes, and custom fan curves enabled."
+                : "Gigabyte ACPI-WMI fan interface not detected on this system. Live NVML, ACPI, and NVMe temperature probes remain active."));
+
         var bounds = TuningSafetyPolicy.ComputeSafeBounds(
             cpuVendor,
             amdFamily,

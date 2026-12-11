@@ -25,6 +25,17 @@ internal static class NvmlNative
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int NvmlDeviceSetMemClkVfOffsetDelegate(IntPtr device, int offsetMHz);
 
+    private const uint NVML_TEMPERATURE_GPU = 0;
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NvmlDeviceGetTemperatureDelegate(IntPtr device, uint sensorType, out uint tempC);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NvmlDeviceGetPowerUsageDelegate(IntPtr device, out uint milliwatts);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NvmlDeviceGetFanSpeedDelegate(IntPtr device, out uint speedPercent);
+
     private static readonly string[] SearchPaths =
     [
         "nvml.dll",
@@ -39,6 +50,73 @@ internal static class NvmlNative
         {
             return NativeLibrary.TryGetExport(lib, "nvmlInit_v2", out _) &&
                    NativeLibrary.TryGetExport(lib, "nvmlDeviceSetGpcClkVfOffset", out _);
+        }
+        finally
+        {
+            NativeLibrary.Free(lib);
+        }
+    }
+
+    public static bool TryReadGpuTelemetry(out int? temperatureC, out double? powerWatts, out int? fanPercent)
+    {
+        temperatureC = null;
+        powerWatts = null;
+        fanPercent = null;
+
+        if (!TryLoadLibrary(out IntPtr lib))
+            return false;
+
+        try
+        {
+            if (!TryGetExport<NvmlInitV2Delegate>(lib, "nvmlInit_v2", out var init) ||
+                !TryGetExport<NvmlShutdownDelegate>(lib, "nvmlShutdown", out var shutdown) ||
+                !TryGetExport<NvmlDeviceGetHandleByIndexV2Delegate>(lib, "nvmlDeviceGetHandleByIndex_v2", out var getHandle))
+            {
+                return false;
+            }
+
+            if (init() != NVML_SUCCESS)
+                return false;
+
+            try
+            {
+                if (getHandle(0, out IntPtr device) != NVML_SUCCESS)
+                    return false;
+
+                bool any = false;
+                if (TryGetExport<NvmlDeviceGetTemperatureDelegate>(lib, "nvmlDeviceGetTemperature", out var getTemp) &&
+                    getTemp(device, NVML_TEMPERATURE_GPU, out uint rawTemp) == NVML_SUCCESS &&
+                    rawTemp > 0 && rawTemp < 130)
+                {
+                    temperatureC = (int)rawTemp;
+                    any = true;
+                }
+
+                if (TryGetExport<NvmlDeviceGetPowerUsageDelegate>(lib, "nvmlDeviceGetPowerUsage", out var getPower) &&
+                    getPower(device, out uint mw) == NVML_SUCCESS)
+                {
+                    powerWatts = mw / 1000.0;
+                    any = true;
+                }
+
+                if (TryGetExport<NvmlDeviceGetFanSpeedDelegate>(lib, "nvmlDeviceGetFanSpeed", out var getFan) &&
+                    getFan(device, out uint pct) == NVML_SUCCESS &&
+                    pct <= 100)
+                {
+                    fanPercent = (int)pct;
+                    any = true;
+                }
+
+                return any;
+            }
+            finally
+            {
+                shutdown();
+            }
+        }
+        catch
+        {
+            return false;
         }
         finally
         {

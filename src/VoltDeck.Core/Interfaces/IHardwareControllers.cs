@@ -54,6 +54,16 @@ public interface ITuningController
     OperationResult ResetAllTuningToStock(HardwarePreCheckReport report, bool isDiscreteGpuEnabled);
 }
 
+public interface IFanAndThermalController : IDisposable
+{
+    string BackendName { get; }
+    bool SupportsFanControl { get; }
+    ThermalTelemetrySnapshot GetTelemetrySnapshot();
+    OperationResult SetAutoFanControl();
+    OperationResult SetWhisperFanMode();
+    OperationResult SetFixedFanDuty(int cpuPercent, int gpuPercent);
+}
+
 public interface ISettingsStore
 {
     AppSettings Load();

@@ -62,6 +62,11 @@ public sealed class AppSettings
     /// </summary>
     public CpuGpuTuningSettings Tuning { get; set; } = CpuGpuTuningSettings.CreateStockDefaults(keepUnlocked: false);
 
+    /// <summary>
+    /// Fan control mode, hysteresis, failsafe, and custom CPU/GPU fan curves.
+    /// </summary>
+    public FanCurveSettings Fans { get; set; } = new();
+
     public AppSettings Clone() => new()
     {
         HasCompletedHardwarePreCheck = HasCompletedHardwarePreCheck,
@@ -79,6 +84,7 @@ public sealed class AppSettings
         SimulationMode = SimulationMode,
         PluggedInProfile = PluggedInProfile.Clone(),
         OnBatteryProfile = OnBatteryProfile.Clone(),
-        Tuning = Tuning.Clone()
+        Tuning = Tuning.Clone(),
+        Fans = Fans.Clone()
     };
 }

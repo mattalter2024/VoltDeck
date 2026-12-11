@@ -78,6 +78,7 @@ internal static class Program
                 IUserIdleTimeProvider idleProvider;
                 IPlatformPreCheckService preCheckService;
                 ITuningController tuningController;
+                IFanAndThermalController fanController;
                 SimulatedHardwareBackend? simBackend = null;
 
                 if (useSimulation)
@@ -90,6 +91,7 @@ internal static class Program
                     idleProvider = simBackend;
                     preCheckService = simBackend;
                     tuningController = simBackend;
+                    fanController = simBackend;
                 }
                 else
                 {
@@ -100,6 +102,7 @@ internal static class Program
                     idleProvider = new WindowsUserIdleProvider();
                     preCheckService = new WindowsPlatformPreCheckService(gpuController, displayController, keyboardController);
                     tuningController = new WindowsTuningController();
+                    fanController = new WindowsFanAndThermalController(gpuController);
                 }
 
                 // Run platform & hardware pre-check immediately on startup
@@ -140,13 +143,15 @@ internal static class Program
                 }
 
                 var keyboardEngine = new KeyboardBacklightEngine(keyboardController, idleProvider);
+                var fanEngine = new FanCurveEngine(fanController);
                 var orchestrator = new ProfileOrchestrator(
                     gpuController,
                     displayController,
                     powerManager,
                     settingsStore,
                     keyboardEngine,
-                    tuningController);
+                    tuningController,
+                    fanEngine);
 
                 var context = new TrayApplicationContext(
                     orchestrator,
@@ -175,7 +180,7 @@ internal static class Program
 
         var lines = new List<string> { $"VoltDeck smoke test started at {DateTime.UtcNow:O}" };
 
-        // Pass 1: Real Windows hardware controllers + Pre-Check + Dialog + MainForm
+        // Pass 1: Real Windows hardware controllers + Pre-Check + Dialog + MainForm (including Fans & Temps page)
         {
             var settingsStore = new JsonSettingsStore();
             var gpu = new WindowsGpuController();
@@ -185,9 +190,12 @@ internal static class Program
             var idle = new WindowsUserIdleProvider();
             var preCheckSvc = new WindowsPlatformPreCheckService(gpu, display, kb);
             var tuning = new WindowsTuningController();
+            var fanCtrl = new WindowsFanAndThermalController(gpu);
 
             var report = preCheckSvc.RunPreCheck();
+            var snap = fanCtrl.GetTelemetrySnapshot();
             lines.Add($"Real pre-check: Platform={report.Manufacturer} {report.Model}, CPU={report.CpuName}, Checks={report.Checks.Count}");
+            lines.Add($"Real thermal backend: {snap.FanBackendName}, Fans={snap.Fans.Count}, Probes={snap.Probes.Count}");
 
             using (var dlg = new HardwarePreCheckDialog(preCheckSvc, report, initiallyUnlocked: false))
             {
@@ -196,13 +204,14 @@ internal static class Program
             }
 
             using var kbEngine = new KeyboardBacklightEngine(kb, idle);
-            using var orchestrator = new ProfileOrchestrator(gpu, display, power, settingsStore, kbEngine, tuning);
+            using var fanEngine = new FanCurveEngine(fanCtrl);
+            using var orchestrator = new ProfileOrchestrator(gpu, display, power, settingsStore, kbEngine, tuning, fanEngine);
             using var form = new MainForm(orchestrator, gpu, display, power, preCheckSvc, report, simBackend: null);
             form.RunSmokeCheck();
-            lines.Add("Real MainForm construction, page switching, and RefreshHardwareState: OK");
+            lines.Add("Real MainForm construction, all 8 pages, and RefreshHardwareState: OK");
         }
 
-        // Pass 2: Simulated AERO X16 hardware (exercises active dGPU, tuning sliders, and RGB swatches)
+        // Pass 2: Simulated AERO X16 hardware (exercises active dGPU, fan curves, thermal probes, tuning, and RGB)
         {
             var settingsStore = new JsonSettingsStore();
             using var sim = new SimulatedHardwareBackend();
@@ -215,10 +224,11 @@ internal static class Program
             }
 
             using var kbEngine = new KeyboardBacklightEngine(sim, sim);
-            using var orchestrator = new ProfileOrchestrator(sim, sim, sim, settingsStore, kbEngine, sim);
+            using var fanEngine = new FanCurveEngine(sim);
+            using var orchestrator = new ProfileOrchestrator(sim, sim, sim, settingsStore, kbEngine, sim, fanEngine);
             using var form = new MainForm(orchestrator, sim, sim, sim, sim, report, simBackend: sim);
             form.RunSmokeCheck();
-            lines.Add("Simulated AERO X16 MainForm construction, page switching, and RefreshHardwareState: OK");
+            lines.Add("Simulated AERO X16 MainForm construction, all 8 pages, and RefreshHardwareState: OK");
         }
 
         lines.Add("SMOKE_TEST_OK");

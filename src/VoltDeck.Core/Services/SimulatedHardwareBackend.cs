@@ -14,7 +14,8 @@ public sealed class SimulatedHardwareBackend :
     IKeyboardBacklightController,
     IUserIdleTimeProvider,
     IPlatformPreCheckService,
-    ITuningController
+    ITuningController,
+    IFanAndThermalController
 {
     private readonly List<GpuAdapterInfo> _adapters;
     private GpuMode _gpuMode = GpuMode.Performance;
@@ -28,6 +29,20 @@ public sealed class SimulatedHardwareBackend :
     private RgbColor _keyboardColor = RgbColor.AeroCyan;
     private int _keyboardBrightness = 80;
     private TimeSpan _simulatedIdle = TimeSpan.Zero;
+    private FanControlMode _simFanMode = FanControlMode.Auto;
+    private int _simCpuFanDuty = 38;
+    private int _simGpuFanDuty = 34;
+    private double _simCpuTempC = 58.0;
+    private double _simGpuTempC = 49.0;
+    private double _simSsdTempC = 41.0;
+    private double _simChassisTempC = 37.0;
+    private double _simBatteryTempC = 31.0;
+
+    public string BackendName => "Gigabyte ACPI-WMI (AERO X16 Sim)";
+    public bool SupportsFanControl => true;
+    public int LastAppliedCpuFanDuty => _simCpuFanDuty;
+    public int LastAppliedGpuFanDuty => _simGpuFanDuty;
+    public bool AutoFanRestored { get; private set; }
 
     public CpuBoostMode LastCpuBoostMode { get; private set; } = CpuBoostMode.Aggressive;
     public int LastCurveOptimizerOffset { get; private set; }
@@ -280,6 +295,79 @@ public sealed class SimulatedHardwareBackend :
         LastGpuMemOffsetMHz = 0;
         LastGpuClockCapMHz = null;
         return OperationResult.Ok("[AERO X16 Sim] Reset AMD CPU Curve Optimizer/TDP and NVIDIA GPU clocks back to stock defaults.");
+    }
+
+    public ThermalTelemetrySnapshot GetTelemetrySnapshot()
+    {
+        bool dgpuOn = _gpuMode != GpuMode.Eco;
+        int cpuRpm = _simCpuFanDuty <= 0 ? 0 : (int)Math.Round(1300 + (_simCpuFanDuty / 100.0) * 4500);
+        int gpuRpm = (!dgpuOn && _simFanMode == FanControlMode.Auto) || _simGpuFanDuty <= 0
+            ? 0
+            : (int)Math.Round(1200 + (_simGpuFanDuty / 100.0) * 4600);
+
+        string modeLabel = _simFanMode switch
+        {
+            FanControlMode.Auto => "Auto (Firmware EC)",
+            FanControlMode.Silent => "Silent / Whisper",
+            FanControlMode.Turbo => "Turbo (100%)",
+            _ => "Manual / Curve"
+        };
+
+        return new ThermalTelemetrySnapshot
+        {
+            Timestamp = DateTimeOffset.Now,
+            FanBackendName = BackendName,
+            SupportsFanControl = true,
+            ActiveMode = _simFanMode,
+            Fans =
+            [
+                new FanChannelStatus("fan-cpu", "CPU Fan (FAN1)", cpuRpm, _simCpuFanDuty, true, modeLabel),
+                new FanChannelStatus("fan-gpu", "GPU Fan (FAN2)", gpuRpm, _simGpuFanDuty, true, modeLabel)
+            ],
+            Probes =
+            [
+                new ThermalProbeReading("cpu-ec", "CPU Package (Ryzen AI 9)", ThermalProbeKind.Cpu, _simCpuTempC, "GB_WMIACPI (Sim)", true),
+                new ThermalProbeReading("gpu-nvml", "NVIDIA RTX 5070 Core", ThermalProbeKind.Gpu, dgpuOn ? _simGpuTempC : null, "NVML (Sim)", dgpuOn, dgpuOn ? null : "Disabled in Eco mode"),
+                new ThermalProbeReading("ssd-nvme", "NVMe System SSD", ThermalProbeKind.Storage, _simSsdTempC, "Windows Storage (Sim)", true),
+                new ThermalProbeReading("acpi-tz0", "Chassis / Motherboard Zone", ThermalProbeKind.Chassis, _simChassisTempC, "ACPI ThermalZone (Sim)", true),
+                new ThermalProbeReading("bat-temp", "76 Wh Battery Pack", ThermalProbeKind.Battery, _simBatteryTempC, "GB_WMIACPI (Sim)", true)
+            ]
+        };
+    }
+
+    public OperationResult SetAutoFanControl()
+    {
+        _simFanMode = FanControlMode.Auto;
+        _simCpuFanDuty = 38;
+        _simGpuFanDuty = _gpuMode == GpuMode.Eco ? 0 : 34;
+        AutoFanRestored = true;
+        return OperationResult.Ok("[AERO X16 Sim] Restored BIOS/EC Automatic fan control.");
+    }
+
+    public OperationResult SetWhisperFanMode()
+    {
+        _simFanMode = FanControlMode.Silent;
+        _simCpuFanDuty = 20;
+        _simGpuFanDuty = _gpuMode == GpuMode.Eco ? 0 : 18;
+        AutoFanRestored = false;
+        return OperationResult.Ok("[AERO X16 Sim] Enabled Silent / Whisper fan mode.");
+    }
+
+    public OperationResult SetFixedFanDuty(int cpuPercent, int gpuPercent)
+    {
+        _simFanMode = (cpuPercent >= 100 && gpuPercent >= 100) ? FanControlMode.Turbo : FanControlMode.CustomCurve;
+        _simCpuFanDuty = Math.Clamp(cpuPercent, 0, 100);
+        _simGpuFanDuty = Math.Clamp(gpuPercent, 0, 100);
+        AutoFanRestored = false;
+        int rawCpu = FanCurvePolicy.PercentToGigabyteRawDuty(_simCpuFanDuty);
+        int rawGpu = FanCurvePolicy.PercentToGigabyteRawDuty(_simGpuFanDuty);
+        return OperationResult.Ok($"[AERO X16 Sim] Set fan duty: CPU {_simCpuFanDuty}% (raw {rawCpu}/229), GPU {_simGpuFanDuty}% (raw {rawGpu}/229).");
+    }
+
+    public void SetSimulatedTemps(double cpuTempC, double? gpuTempC = null)
+    {
+        _simCpuTempC = cpuTempC;
+        if (gpuTempC.HasValue) _simGpuTempC = gpuTempC.Value;
     }
 
     public void SimulatePowerSource(PowerSource source, int? batteryPercent = null)

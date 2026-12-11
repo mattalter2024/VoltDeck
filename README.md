@@ -15,6 +15,10 @@
   - **Eco (dGPU Off)**: Disables the discrete RTX GPU at the Windows PnP device level (`SetupAPI` / `CfgMgr32` `DICS_DISABLE`) so only the integrated Radeon 860M/890M runs (~0 W dGPU drain).
   - **Standard (Hybrid / Optimus)** & **Performance**: Re-enables the dGPU, reads live NVIDIA temperature/power/utilization via `nvidia-smi`, and supports NVIDIA TGP capping calibrated to the AERO X16's `35–85 W` thermal envelope.
   - **Black-Screen Guardrail**: Verifies an active integrated GPU before allowing dGPU disablement (protects against BIOS Discrete-Only MUX black screens).
+- **Live Fan Status, Temperature Probes & Interactive Fan Curves**
+  - **Dual-Fan Telemetry & Control (Zero Kernel Driver)**: Talks directly to Gigabyte's native ACPI-WMI interface (`root\WMI` `GB_WMIACPI_Get` / `GB_WMIACPI_Set`) for live CPU & GPU fan RPM, duty cycle %, and safe `0..229` fan duty control (`Auto`, `Silent`, `Balanced`, `Turbo 100%`, and `Custom Curve`).
+  - **Multi-Sensor Temperature Probes**: Live color-coded thermal probes for **CPU Package** (`GB_WMIACPI` / Windows ACPI), **NVIDIA dGPU Core** (`nvml.dll`, automatically skipped in Eco mode so the dGPU stays asleep), **NVMe Storage Drives** (`MSFT_StorageReliabilityCounter`), **ACPI Chassis Thermal Zones**, and **Battery Pack**.
+  - **Interactive G-Helper-Style Curve Editor**: Drag 6 control points independently for CPU and GPU fans (or link them) with live temperature crosshairs, configurable ramp-down hysteresis (`0–5 °C`), hard high-temperature safety floors (`≥ 85%` at `92 °C` CPU / `86 °C` GPU; `100%` at `95 °C` / `89 °C`), and **automatic BIOS Auto-Fan restoration on exit**.
 - **Display Power Control (16" 1600p 165 Hz Panel)**
   - Instant refresh rate switching (`ChangeDisplaySettingsEx` — `165 Hz` on AC → `60 Hz` on Battery).
   - Internal panel brightness control via WMI (`WmiMonitorBrightnessMethods`).
@@ -28,18 +32,18 @@
   - **NVIDIA RTX 50-Series**: Clamped core (`-150..+175 MHz`) and GDDR7 memory (`0..+500 MHz`) VF offsets via official `nvml.dll`, plus optional peak core clock cap (`nvidia-smi -lgc 300,<MHz>`). Automatically skipped when the dGPU is off in `Eco` mode.
   - **BSOD Crash-Guard**: Persists a safety guard before applying custom undervolts/offsets; if a crash occurs before you click **Mark Stable** or exit cleanly, VoltDeck automatically disables custom undervolting on next launch.
 - **On-Power (AC) & Off-Power (Battery) Profiles + GiMATE Service Stopper**
-  - Automatic AC ↔ Battery profile switching with **Manual Override Protection**, **Low Battery Guard** (`≤ 20%`), and a G-Helper-inspired **Stop & Disable GiMATE Services** panel.
+  - Automatic AC ↔ Battery profile switching (including per-profile **Fan Mode**) with **Manual Override Protection**, **Low Battery Guard** (`≤ 20%`), and a G-Helper-inspired **Stop & Disable GiMATE Services** panel.
 
 ---
 
 ## Quick Start (Windows 10 / 11 x64)
 
-1. Download **`VoltDeck.exe`** (Standalone — no runtime needed) or **`VoltDeck-AeroX16-SingleFile-win-x64.zip`** (requires [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)) from [Releases](../../releases).
-2. *(Recommended)* Disable **Windows Dynamic Lighting** (`Settings → Personalization → Dynamic Lighting`) and stop competing GiMATE services from VoltDeck's **AERO X16 Extras** tab.
+1. Download **`VoltDeck.exe`** (Standalone — no runtime needed) or **`VoltDeck-AeroX16-Lite-win-x64.zip`** (requires [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)) from [Releases](../../releases).
+2. *(Recommended)* Disable **Windows Dynamic Lighting** (`Settings → Personalization → Dynamic Lighting`) and stop competing GiMATE services from VoltDeck's **AERO X16 Tools** tab.
 3. *(Optional for AMD Curve Optimizer & TDP)* Place `ryzenadj.exe` from [RyzenAdj](https://github.com/FlyGoat/RyzenAdj) next to `VoltDeck.exe`.
 4. Run **`VoltDeck.exe`** and confirm your hardware in the **First-Run Hardware Pre-Check**:
    - `VoltDeck.exe --minimized` — Start silently in the system tray.
-   - `VoltDeck.exe --simulate` — Safe **AERO X16 Simulation Mode** (preview all controls without touching hardware).
+   - `VoltDeck.exe --simulate` — Safe **AERO X16 Simulation Mode** (preview all controls, fan curves, and thermal probes without touching hardware).
    - `VoltDeck.exe --precheck` — Force the Hardware Pre-Check dialog on startup.
 
 ---
@@ -47,7 +51,7 @@
 ## Building & Testing from Source
 
 ```bash
-# Run all 35 xUnit tests (Linux, macOS, or Windows)
+# Run all 47 xUnit tests (Linux, macOS, or Windows)
 dotnet test
 
 # Build compact single-file Windows x64 executable (requires .NET 8 Desktop Runtime)

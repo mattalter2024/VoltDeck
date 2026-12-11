@@ -25,6 +25,8 @@ internal sealed class MainForm : Form
     // Sidebar status summary
     private readonly Label _sidePowerLabel;
     private readonly Label _sideGpuLabel;
+    private readonly Label _sideTempLabel;
+    private readonly Label _sideFanLabel;
     private readonly Label _sideDisplayLabel;
     private readonly Label _sideKbLabel;
     private readonly Label _overrideBadge;
@@ -42,14 +44,17 @@ internal sealed class MainForm : Form
     private readonly Label _gpuPlLabel;
     private readonly Button _applyGpuPlBtn;
 
-    // Page 1: Display & Power
+    // Page 1: Fans & Temps
+    private readonly FansAndThermalPanel _fansPage;
+
+    // Page 2: Display & Power
     private readonly SegmentedButtonGroup<int> _refreshRateSelector;
     private readonly TrackBar _brightnessSlider;
     private readonly Label _brightnessLabel;
     private readonly ComboBox _sleepTimeoutCombo;
     private readonly SegmentedButtonGroup<WindowsPowerPlan> _powerPlanSelector;
 
-    // Page 2: Keyboard RGB
+    // Page 3: Keyboard RGB
     private readonly SegmentedButtonGroup<KeyboardBacklightMode> _kbModeSelector;
     private readonly Label _kbDeviceStatusLabel;
     private readonly Panel _kbSelectedSwatch;
@@ -60,7 +65,7 @@ internal sealed class MainForm : Form
     private readonly CheckBox _kbWatchdogCheck;
     private string _liveKbColorHex = "#38BDF8";
 
-    // Page 3: On / Off Profiles
+    // Page 4: On / Off Profiles
     private readonly Button _editAcBtn;
     private readonly Button _editDcBtn;
     private readonly ProfileEditorPanel _acEditor;
@@ -72,13 +77,13 @@ internal sealed class MainForm : Form
     private readonly CheckBox _startWithWindowsCheck;
     private readonly CheckBox _minimizeToTrayCheck;
 
-    // Page 4: Safe Tuning
+    // Page 5: Safe Tuning
     private readonly SafeTuningPanel _tuningPage;
 
-    // Page 5: AERO X16 Tools
+    // Page 6: AERO X16 Tools
     private readonly TextBox _servicesBox;
 
-    // Page 6: Activity Log
+    // Page 7: Activity Log
     private readonly RichTextBox _logBox;
 
     private readonly System.Windows.Forms.Timer _telemetryTimer;
@@ -222,6 +227,8 @@ internal sealed class MainForm : Form
 
         _sidePowerLabel = CreateSideStatusLabel("Power: Detecting...", Theme.AccentCyan);
         _sideGpuLabel = CreateSideStatusLabel("GPU: Detecting...", Theme.AccentEmerald);
+        _sideTempLabel = CreateSideStatusLabel("Temps: Reading...", Theme.AccentCyan);
+        _sideFanLabel = CreateSideStatusLabel("Fans: Reading...", Theme.TextSecondary);
         _sideDisplayLabel = CreateSideStatusLabel("Display: Detecting...", Theme.TextPrimary);
         _sideKbLabel = CreateSideStatusLabel("Keyboard: Detecting...", Theme.TextSecondary);
         _overrideBadge = new Label
@@ -236,9 +243,11 @@ internal sealed class MainForm : Form
 
         statusLines.Controls.Add(_sidePowerLabel, 0, 0);
         statusLines.Controls.Add(_sideGpuLabel, 0, 1);
-        statusLines.Controls.Add(_sideDisplayLabel, 0, 2);
-        statusLines.Controls.Add(_sideKbLabel, 0, 3);
-        statusLines.Controls.Add(_overrideBadge, 0, 4);
+        statusLines.Controls.Add(_sideTempLabel, 0, 2);
+        statusLines.Controls.Add(_sideFanLabel, 0, 3);
+        statusLines.Controls.Add(_sideDisplayLabel, 0, 4);
+        statusLines.Controls.Add(_sideKbLabel, 0, 5);
+        statusLines.Controls.Add(_overrideBadge, 0, 6);
         statusSummaryCard.Controls.Add(statusLines);
 
         // Vertical nav buttons
@@ -256,6 +265,7 @@ internal sealed class MainForm : Form
         var navLabels = new[]
         {
             "GPU Control",
+            "Fans & Temps",
             "Display & Power",
             "Keyboard RGB",
             "On / Off Profiles",
@@ -270,7 +280,7 @@ internal sealed class MainForm : Form
             var btn = CreateSidebarNavButton(navLabels[i], active: i == 0);
             btn.Click += (_, _) =>
             {
-                if (idx == 5) RefreshGigabyteServices();
+                if (idx == 6) RefreshGigabyteServices();
                 ShowPage(idx);
             };
             _navButtons[i] = btn;
@@ -307,13 +317,19 @@ internal sealed class MainForm : Form
             var bAc = CreateMiniSimButton("Plug In (AC)", () => simBackend.SimulatePowerSource(PowerSource.PluggedIn, 92));
             var bDc = CreateMiniSimButton("Unplug (Battery)", () => simBackend.SimulatePowerSource(PowerSource.OnBattery, 78));
             var bLow = CreateMiniSimButton("Low Battery (15%)", () => simBackend.SimulatePowerSource(PowerSource.OnBattery, 15));
+            var bHot = CreateMiniSimButton("Sim Heavy Load (86°C)", () =>
+            {
+                simBackend.SetSimulatedTemps(86.0, 79.0);
+                _orchestrator.FanEngine?.RefreshNow();
+                RefreshHardwareState();
+            });
             var bIdle = CreateMiniSimButton("Trigger KB Idle Off", () =>
             {
                 simBackend.SetSimulatedIdle(TimeSpan.FromMinutes(10));
                 _orchestrator.KeyboardEngine?.Step(TimeSpan.FromSeconds(1));
                 RefreshHardwareState();
             });
-            simBox.Controls.AddRange([simHdr, bAc, bDc, bLow, bIdle]);
+            simBox.Controls.AddRange([simHdr, bAc, bDc, bLow, bHot, bIdle]);
             sidebar.Controls.Add(simBox);
         }
 
@@ -906,7 +922,31 @@ internal sealed class MainForm : Form
         logPage.Controls.Add(logToolbar);
         logPage.Controls.Add(logHdr);
 
-        _pages = [gpuPage, displayPage, kbPage, profilesPage, _tuningPage, toolsPage, logPage];
+        // ==========================================================
+        // PAGE 1: FANS & TEMPERATURE PROBES
+        // ==========================================================
+        _fansPage = new FansAndThermalPanel { Visible = false };
+        _fansPage.LoadSettings(_orchestrator.Settings.Fans);
+        _fansPage.ApplyFanSettingsRequested += (_, fanCfg) =>
+        {
+            var res = _orchestrator.ApplyManualFanSettings(fanCfg);
+            SetFooter(res.Message, !res.Success);
+            RefreshThermalTelemetry();
+        };
+        _fansPage.RestoreAutoFansRequested += (_, _) =>
+        {
+            var res = _orchestrator.RestoreAutoFans();
+            _fansPage.LoadSettings(_orchestrator.Settings.Fans);
+            SetFooter(res.Message, !res.Success);
+            RefreshThermalTelemetry();
+        };
+        _fansPage.RefreshSensorsRequested += (_, _) =>
+        {
+            RefreshThermalTelemetry();
+            SetFooter("Refreshed fan RPM and temperature probes.");
+        };
+
+        _pages = [gpuPage, _fansPage, displayPage, kbPage, profilesPage, _tuningPage, toolsPage, logPage];
         foreach (var page in _pages) contentHost.Controls.Add(page);
 
         Controls.Add(contentHost);
@@ -916,6 +956,10 @@ internal sealed class MainForm : Form
 
         _orchestrator.ActionLogged += (_, entry) => RunOnUi(() => AppendLog(entry));
         _orchestrator.StateChanged += (_, _) => RunOnUi(RefreshHardwareState);
+        if (_orchestrator.FanEngine is not null)
+        {
+            _orchestrator.FanEngine.TelemetryUpdated += (_, snap) => RunOnUi(() => ApplyThermalSnapshotToUi(snap));
+        }
 
         LoadSettingsIntoUi();
         SelectProfileEditor(isAc: true);
@@ -1101,6 +1145,7 @@ internal sealed class MainForm : Form
             SelectSleepOption(activeSleepMin);
 
             _powerPlanSelector.SetSelected(power.ActivePowerPlan, raiseEvent: false);
+            RefreshThermalTelemetry();
 
             var iconState = (gpuMode, power.PowerSource);
             if (_lastIconState != iconState)
@@ -1117,6 +1162,49 @@ internal sealed class MainForm : Form
         {
             _suppressEvents = false;
         }
+    }
+
+    private void RefreshThermalTelemetry()
+    {
+        if (_orchestrator.FanEngine is null) return;
+        try
+        {
+            var snap = _orchestrator.FanEngine.RefreshNow();
+            ApplyThermalSnapshotToUi(snap);
+        }
+        catch
+        {
+            // Ignore transient sensor poll failures
+        }
+    }
+
+    private void ApplyThermalSnapshotToUi(ThermalTelemetrySnapshot snap)
+    {
+        var cpuStr = snap.CpuTemperatureC.HasValue ? $"{snap.CpuTemperatureC:0}°C" : "—";
+        var gpuStr = snap.GpuTemperatureC.HasValue ? $"{snap.GpuTemperatureC:0}°C" : "Off";
+        _sideTempLabel.Text = $"●  Temps: CPU {cpuStr} / GPU {gpuStr}";
+        double maxTemp = Math.Max(snap.CpuTemperatureC ?? 0, snap.GpuTemperatureC ?? 0);
+        _sideTempLabel.ForeColor = maxTemp >= 86 ? Theme.AccentRose
+            : maxTemp >= 75 ? Theme.AccentAmber
+            : Theme.AccentCyan;
+
+        if (snap.Fans.Count >= 2 && (snap.CpuFanRpm > 0 || snap.GpuFanRpm > 0))
+        {
+            _sideFanLabel.Text = $"●  Fans: {snap.CpuFanRpm:N0} / {snap.GpuFanRpm:N0} RPM";
+            _sideFanLabel.ForeColor = snap.ThermalFailsafeActive ? Theme.AccentRose : Theme.AccentEmerald;
+        }
+        else if (snap.Fans.Count > 0 && snap.Fans[0].DutyPercent.HasValue)
+        {
+            _sideFanLabel.Text = $"●  Fans: {snap.Fans[0].DutyPercent}% ({snap.ActiveMode})";
+            _sideFanLabel.ForeColor = Theme.TextSecondary;
+        }
+        else
+        {
+            _sideFanLabel.Text = $"●  Fans: {snap.ActiveMode}";
+            _sideFanLabel.ForeColor = Theme.TextSecondary;
+        }
+
+        _fansPage.UpdateTelemetry(snap);
     }
 
     internal void RunSmokeCheck()

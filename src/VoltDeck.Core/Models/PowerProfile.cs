@@ -31,9 +31,12 @@ public sealed class PowerProfile
     public bool ApplyKeyboardBacklight { get; set; } = true;
     public KeyboardBacklightSettings Keyboard { get; set; } = new();
 
-    // System power plan
+    // System power plan & cooling
     public bool ApplyPowerPlan { get; set; } = true;
     public WindowsPowerPlan PowerPlan { get; set; } = WindowsPowerPlan.Balanced;
+
+    public bool ApplyFanMode { get; set; } = true;
+    public FanControlMode FanMode { get; set; } = FanControlMode.Auto;
 
     public PowerProfile Clone() => new()
     {
@@ -51,7 +54,9 @@ public sealed class PowerProfile
         ApplyKeyboardBacklight = ApplyKeyboardBacklight,
         Keyboard = Keyboard.Clone(),
         ApplyPowerPlan = ApplyPowerPlan,
-        PowerPlan = PowerPlan
+        PowerPlan = PowerPlan,
+        ApplyFanMode = ApplyFanMode,
+        FanMode = FanMode
     };
 
     public static PowerProfile CreateDefaultPluggedIn() => new()
@@ -76,7 +81,9 @@ public sealed class PowerProfile
             IdleTimeoutSeconds = 300 // 5 min on AC
         },
         ApplyPowerPlan = true,
-        PowerPlan = WindowsPowerPlan.HighPerformance
+        PowerPlan = WindowsPowerPlan.HighPerformance,
+        ApplyFanMode = true,
+        FanMode = FanControlMode.Auto
     };
 
     public static PowerProfile CreateDefaultOnBattery() => new()
@@ -101,6 +108,8 @@ public sealed class PowerProfile
             IdleTimeoutSeconds = 30 // Turn off keyboard LEDs after 30s idle on battery
         },
         ApplyPowerPlan = true,
-        PowerPlan = WindowsPowerPlan.PowerSaver
+        PowerPlan = WindowsPowerPlan.PowerSaver,
+        ApplyFanMode = true,
+        FanMode = FanControlMode.Silent
     };
 }
