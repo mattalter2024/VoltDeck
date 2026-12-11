@@ -1,11 +1,16 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using VoltDeck.Core.Models;
 
 namespace VoltDeck.App.UI;
 
 internal static class Theme
 {
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
     // Calm, high-contrast Windows 11 dark palette with clear depth separation
     public static readonly Color BgWindow = Color.FromArgb(14, 17, 23);
     public static readonly Color BgSidebar = Color.FromArgb(20, 25, 34);
@@ -33,6 +38,19 @@ internal static class Theme
     public static readonly Font FontSmall = new("Segoe UI", 8.75f, FontStyle.Regular);
     public static readonly Font FontMono = new("Consolas", 9.25f, FontStyle.Regular);
 
+    /// <summary>
+    /// Returns a 100% opaque (A=255) color blended between <paramref name="background"/> and <paramref name="tint"/>.
+    /// Avoids WinForms ArgumentException ("Control does not support transparent background colors").
+    /// </summary>
+    public static Color Blend(Color background, Color tint, double tintWeight)
+    {
+        double w = Math.Clamp(tintWeight, 0.0, 1.0);
+        int r = (int)Math.Round(background.R * (1.0 - w) + tint.R * w);
+        int g = (int)Math.Round(background.G * (1.0 - w) + tint.G * w);
+        int b = (int)Math.Round(background.B * (1.0 - w) + tint.B * w);
+        return Color.FromArgb(255, Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
+    }
+
     public static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
     {
         var path = new GraphicsPath();
@@ -52,7 +70,7 @@ internal static class Theme
         {
             Text = text,
             FlatStyle = FlatStyle.Flat,
-            BackColor = accent.HasValue ? Color.FromArgb(28, accent.Value) : BgControl,
+            BackColor = accent.HasValue ? Blend(BgCard, accent.Value, 0.14) : BgControl,
             ForeColor = TextPrimary,
             Font = FontBodyBold,
             Cursor = Cursors.Hand,
@@ -65,7 +83,7 @@ internal static class Theme
         };
         btn.FlatAppearance.BorderColor = borderColor;
         btn.FlatAppearance.BorderSize = 1;
-        btn.FlatAppearance.MouseOverBackColor = accent.HasValue ? Color.FromArgb(46, accent.Value) : BgHover;
+        btn.FlatAppearance.MouseOverBackColor = accent.HasValue ? Blend(BgCard, accent.Value, 0.24) : BgHover;
         btn.FlatAppearance.MouseDownBackColor = BgCard;
         return btn;
     }
@@ -180,6 +198,14 @@ internal static class Theme
             g.FillPolygon(glyphBrush, bolt);
 
         IntPtr hIcon = bmp.GetHicon();
-        return Icon.FromHandle(hIcon);
+        try
+        {
+            using var temp = Icon.FromHandle(hIcon);
+            return (Icon)temp.Clone();
+        }
+        finally
+        {
+            DestroyIcon(hIcon);
+        }
     }
 }

@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -47,21 +47,54 @@ jobs:
           -p:DebugSymbols=false
           -o dist/standalone
 
-      - name: Package release zip archives
+      - name: Smoke-test Standalone VoltDeck.exe on real Windows
+        shell: pwsh
         run: |
-          python3 - << 'EOF'
-          import zipfile
-          with zipfile.ZipFile('dist/VoltDeck-AeroX16-Lite-win-x64.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-              z.write('dist/single-lite/VoltDeck.exe', 'VoltDeck.exe')
-              z.write('README.md', 'README.md')
-              z.write('LICENSE', 'LICENSE')
-              z.write('docs/GIMATE_REVIEW.md', 'GIMATE_REVIEW.md')
-          with zipfile.ZipFile('dist/VoltDeck-AeroX16-Standalone-win-x64.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-              z.write('dist/standalone/VoltDeck.exe', 'VoltDeck.exe')
-              z.write('README.md', 'README.md')
-              z.write('LICENSE', 'LICENSE')
-              z.write('docs/GIMATE_REVIEW.md', 'GIMATE_REVIEW.md')
-          EOF
+          $log = Join-Path (Get-Location) "dist\standalone-smoke.log"
+          $p = Start-Process -FilePath ".\dist\standalone\VoltDeck.exe" `
+            -ArgumentList "--smoke-test", "--smoke-log=$log" `
+            -Wait -PassThru
+          Write-Host "Standalone VoltDeck.exe exit code: $($p.ExitCode)"
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Host "WARNING: Smoke log was not created!"
+          }
+          $crashLog = Join-Path $env:APPDATA "VoltDeck\crash.log"
+          if (Test-Path $crashLog) {
+            Write-Host "=== crash.log ==="
+            Get-Content $crashLog
+          }
+          if ($p.ExitCode -ne 0 -or !(Test-Path $log) -or !(Select-String -Path $log -Pattern "SMOKE_TEST_OK" -Quiet)) {
+            throw "Standalone VoltDeck.exe smoke test failed (ExitCode=$($p.ExitCode))."
+          }
+
+      - name: Smoke-test Lite VoltDeck.exe on real Windows
+        shell: pwsh
+        run: |
+          $log = Join-Path (Get-Location) "dist\lite-smoke.log"
+          $p = Start-Process -FilePath ".\dist\single-lite\VoltDeck.exe" `
+            -ArgumentList "--smoke-test", "--smoke-log=$log" `
+            -Wait -PassThru
+          Write-Host "Lite VoltDeck.exe exit code: $($p.ExitCode)"
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Host "WARNING: Smoke log was not created!"
+          }
+          if ($p.ExitCode -ne 0 -or !(Test-Path $log) -or !(Select-String -Path $log -Pattern "SMOKE_TEST_OK" -Quiet)) {
+            throw "Lite VoltDeck.exe smoke test failed (ExitCode=$($p.ExitCode))."
+          }
+
+      - name: Package release zip archives
+        shell: pwsh
+        run: |
+          Compress-Archive -Force `
+            -Path "dist\single-lite\VoltDeck.exe", "README.md", "LICENSE", "docs\GIMATE_REVIEW.md" `
+            -DestinationPath "dist\VoltDeck-AeroX16-Lite-win-x64.zip"
+          Compress-Archive -Force `
+            -Path "dist\standalone\VoltDeck.exe", "README.md", "LICENSE", "docs\GIMATE_REVIEW.md" `
+            -DestinationPath "dist\VoltDeck-AeroX16-Standalone-win-x64.zip"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
@@ -71,14 +104,17 @@ jobs:
             dist/standalone/VoltDeck.exe
             dist/VoltDeck-AeroX16-Lite-win-x64.zip
             dist/VoltDeck-AeroX16-Standalone-win-x64.zip
+            dist/standalone-smoke.log
+            dist/lite-smoke.log
 
       - name: Attach binaries to GitHub Release
         if: github.event_name == 'release'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            dist/standalone/VoltDeck.exe \
-            dist/VoltDeck-AeroX16-Standalone-win-x64.zip \
-            dist/VoltDeck-AeroX16-Lite-win-x64.zip \
+          gh release upload "${{ github.event.release.tag_name }}" `
+            dist\standalone\VoltDeck.exe `
+            dist\VoltDeck-AeroX16-Standalone-win-x64.zip `
+            dist\VoltDeck-AeroX16-Lite-win-x64.zip `
             --clobber

@@ -15,6 +15,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly IPowerManager _powerManager;
     private readonly MainForm _mainForm;
     private readonly NotifyIcon _trayIcon;
+    private readonly SynchronizationContext? _uiContext;
+    private Icon? _ownedTrayIcon;
+    private (GpuMode Mode, PowerSource Power)? _lastTrayState;
+    private bool _exiting;
 
     public TrayApplicationContext(
         ProfileOrchestrator orchestrator,
@@ -29,6 +33,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _orchestrator = orchestrator;
         _gpuController = gpuController;
         _powerManager = powerManager;
+        _uiContext = SynchronizationContext.Current;
 
         _mainForm = new MainForm(
             orchestrator,
@@ -55,10 +60,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit VoltDeck", null, (_, _) => ExitApplication());
 
+        _ownedTrayIcon = Theme.CreateStatusIcon(GpuMode.Standard, PowerSource.PluggedIn);
+        _lastTrayState = (GpuMode.Standard, PowerSource.PluggedIn);
+
         _trayIcon = new NotifyIcon
         {
             Text = "VoltDeck — AERO X16 Power & RGB Control",
-            Icon = Theme.CreateStatusIcon(GpuMode.Standard, PowerSource.PluggedIn),
+            Icon = _ownedTrayIcon,
             ContextMenuStrip = menu,
             Visible = true
         };
@@ -71,8 +79,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _ = Task.Run(async () =>
         {
-            await _orchestrator.InitializeAsync(applyInitialProfile: false);
-            UpdateTrayVisuals();
+            try
+            {
+                await _orchestrator.InitializeAsync(applyInitialProfile: false);
+                UpdateTrayVisuals();
+            }
+            catch
+            {
+                // Ignore initialization errors on background thread; logged by orchestrator
+            }
         });
 
         if (!startMinimized)
@@ -97,26 +112,48 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void UpdateTrayVisuals()
     {
+        if (_exiting) return;
         try
         {
             var mode = _gpuController.GetCurrentGpuMode();
             var power = _powerManager.GetPowerStatus();
-            var icon = Theme.CreateStatusIcon(mode, power.PowerSource);
             var tip = $"VoltDeck AERO X16 | {power.PowerSource} ({power.BatteryPercent}%) | GPU: {mode}";
             if (tip.Length > 63) tip = tip[..63];
 
+            void ApplyOnUi()
+            {
+                if (_exiting) return;
+                try
+                {
+                    var state = (mode, power.PowerSource);
+                    if (_lastTrayState != state)
+                    {
+                        var nextIcon = Theme.CreateStatusIcon(mode, power.PowerSource);
+                        var prevIcon = _ownedTrayIcon;
+                        _trayIcon.Icon = nextIcon;
+                        _ownedTrayIcon = nextIcon;
+                        _lastTrayState = state;
+                        prevIcon?.Dispose();
+                    }
+                    _trayIcon.Text = tip;
+                }
+                catch
+                {
+                    // Ignore transient tray refresh errors during shutdown
+                }
+            }
+
             if (_mainForm.IsHandleCreated && _mainForm.InvokeRequired)
             {
-                _mainForm.BeginInvoke(() =>
-                {
-                    _trayIcon.Icon = icon;
-                    _trayIcon.Text = tip;
-                });
+                _mainForm.BeginInvoke(ApplyOnUi);
+            }
+            else if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+            {
+                _uiContext.Post(_ => ApplyOnUi(), null);
             }
             else
             {
-                _trayIcon.Icon = icon;
-                _trayIcon.Text = tip;
+                ApplyOnUi();
             }
         }
         catch
@@ -127,10 +164,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ExitApplication()
     {
+        _exiting = true;
         // Clean exit confirms the system did not crash under current tuning
         _orchestrator.ConfirmTuningStable();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
+        _ownedTrayIcon?.Dispose();
+        _ownedTrayIcon = null;
         _mainForm.AllowExit();
         _mainForm.Close();
         _orchestrator.Dispose();

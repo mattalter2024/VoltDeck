@@ -85,7 +85,7 @@ internal sealed class SegmentedButtonGroup<T> : FlowLayoutPanel where T : notnul
             bool isSelected = EqualityComparer<T>.Default.Equals(opt.Value, _selectedValue);
             if (isSelected)
             {
-                btn.BackColor = Color.FromArgb(44, opt.ActiveColor);
+                btn.BackColor = Theme.Blend(Theme.BgCard, opt.ActiveColor, 0.22);
                 btn.ForeColor = Theme.TextPrimary;
                 btn.FlatAppearance.BorderColor = opt.ActiveColor;
                 btn.FlatAppearance.BorderSize = 2;

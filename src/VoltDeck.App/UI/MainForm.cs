@@ -82,6 +82,8 @@ internal sealed class MainForm : Form
     private readonly RichTextBox _logBox;
 
     private readonly System.Windows.Forms.Timer _telemetryTimer;
+    private Icon? _ownedFormIcon;
+    private (GpuMode Mode, PowerSource Power)? _lastIconState;
     private bool _suppressEvents;
     private bool _allowExit;
     private bool _hotkeysRegistered;
@@ -1099,12 +1101,35 @@ internal sealed class MainForm : Form
             SelectSleepOption(activeSleepMin);
 
             _powerPlanSelector.SetSelected(power.ActivePowerPlan, raiseEvent: false);
-            Icon = Theme.CreateStatusIcon(gpuMode, power.PowerSource);
+
+            var iconState = (gpuMode, power.PowerSource);
+            if (_lastIconState != iconState)
+            {
+                var nextIcon = Theme.CreateStatusIcon(gpuMode, power.PowerSource);
+                var prevIcon = _ownedFormIcon;
+                Icon = nextIcon;
+                _ownedFormIcon = nextIcon;
+                _lastIconState = iconState;
+                prevIcon?.Dispose();
+            }
         }
         finally
         {
             _suppressEvents = false;
         }
+    }
+
+    internal void RunSmokeCheck()
+    {
+        CreateControl();
+        PerformLayout();
+        for (int i = 0; i < _pages.Length; i++)
+        {
+            ShowPage(i);
+            _pages[i].PerformLayout();
+        }
+        ShowPage(0);
+        RefreshHardwareState();
     }
 
     private void ApplyLiveKeyboardFromUi()
@@ -1278,10 +1303,10 @@ internal sealed class MainForm : Form
         _acEditor.Visible = isAc;
         _dcEditor.Visible = !isAc;
 
-        _editAcBtn.BackColor = isAc ? Color.FromArgb(46, Theme.AccentCyan) : Theme.BgControl;
+        _editAcBtn.BackColor = isAc ? Theme.Blend(Theme.BgCard, Theme.AccentCyan, 0.22) : Theme.BgControl;
         _editAcBtn.FlatAppearance.BorderSize = isAc ? 2 : 1;
 
-        _editDcBtn.BackColor = !isAc ? Color.FromArgb(46, Theme.AccentEmerald) : Theme.BgControl;
+        _editDcBtn.BackColor = !isAc ? Theme.Blend(Theme.BgCard, Theme.AccentEmerald, 0.22) : Theme.BgControl;
         _editDcBtn.FlatAppearance.BorderSize = !isAc ? 2 : 1;
     }
 
@@ -1479,11 +1504,13 @@ internal sealed class MainForm : Form
 
     private static void StyleSidebarButton(Button btn, bool active)
     {
-        btn.BackColor = active ? Color.FromArgb(34, Theme.AccentCyan) : Color.Transparent;
+        btn.BackColor = active ? Theme.Blend(Theme.BgSidebar, Theme.AccentCyan, 0.18) : Theme.BgSidebar;
         btn.ForeColor = active ? Theme.TextPrimary : Theme.TextSecondary;
-        btn.FlatAppearance.BorderColor = active ? Theme.AccentCyan : Color.Transparent;
+        btn.FlatAppearance.BorderColor = active ? Theme.AccentCyan : Theme.BgSidebar;
         btn.FlatAppearance.BorderSize = active ? 1 : 0;
-        btn.FlatAppearance.MouseOverBackColor = active ? Color.FromArgb(42, Theme.AccentCyan) : Theme.BgCard;
+        btn.FlatAppearance.MouseOverBackColor = active
+            ? Theme.Blend(Theme.BgSidebar, Theme.AccentCyan, 0.25)
+            : Theme.BgCard;
     }
 
     private static Button CreateMiniSimButton(string text, Action onClick)
@@ -1511,6 +1538,8 @@ internal sealed class MainForm : Form
         {
             UnregisterGlobalHotkeys();
             _telemetryTimer.Dispose();
+            _ownedFormIcon?.Dispose();
+            _ownedFormIcon = null;
         }
         base.Dispose(disposing);
     }

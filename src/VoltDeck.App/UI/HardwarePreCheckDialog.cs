@@ -227,7 +227,7 @@ internal sealed class HardwarePreCheckDialog : Form
                 Text = tagText,
                 Font = Theme.FontSmall,
                 ForeColor = tagColor,
-                BackColor = Color.FromArgb(38, tagColor),
+                BackColor = Theme.Blend(Theme.BgCard, tagColor, 0.18),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Size = new Size(56, 24),
                 Margin = new Padding(0, 2, 10, 0)
