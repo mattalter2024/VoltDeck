@@ -6,27 +6,32 @@ namespace VoltDeck.App.UI;
 
 internal static class Theme
 {
-    public static readonly Color BgWindow = Color.FromArgb(15, 19, 26);
-    public static readonly Color BgCard = Color.FromArgb(23, 29, 40);
-    public static readonly Color BgControl = Color.FromArgb(31, 39, 54);
-    public static readonly Color BgHover = Color.FromArgb(41, 51, 70);
-    public static readonly Color Border = Color.FromArgb(46, 58, 79);
+    // Calm, high-contrast Windows 11 dark palette with clear depth separation
+    public static readonly Color BgWindow = Color.FromArgb(14, 17, 23);
+    public static readonly Color BgSidebar = Color.FromArgb(20, 25, 34);
+    public static readonly Color BgCard = Color.FromArgb(24, 30, 41);
+    public static readonly Color BgControl = Color.FromArgb(33, 41, 56);
+    public static readonly Color BgHover = Color.FromArgb(44, 55, 74);
+    public static readonly Color Border = Color.FromArgb(49, 61, 82);
+    public static readonly Color Divider = Color.FromArgb(36, 45, 62);
 
     public static readonly Color TextPrimary = Color.FromArgb(241, 245, 249);
-    public static readonly Color TextSecondary = Color.FromArgb(148, 163, 184);
-    public static readonly Color TextMuted = Color.FromArgb(100, 116, 139);
+    public static readonly Color TextSecondary = Color.FromArgb(156, 170, 190);
+    public static readonly Color TextMuted = Color.FromArgb(110, 125, 148);
 
     public static readonly Color AccentCyan = Color.FromArgb(56, 189, 248);
     public static readonly Color AccentEmerald = Color.FromArgb(52, 211, 153);
     public static readonly Color AccentAmber = Color.FromArgb(251, 191, 36);
     public static readonly Color AccentRose = Color.FromArgb(251, 113, 133);
 
-    public static readonly Font FontTitle = new("Segoe UI Semibold", 13.5f, FontStyle.Bold);
-    public static readonly Font FontSection = new("Segoe UI Semibold", 10f, FontStyle.Bold);
-    public static readonly Font FontBody = new("Segoe UI", 9.25f, FontStyle.Regular);
-    public static readonly Font FontBodyBold = new("Segoe UI Semibold", 9.25f, FontStyle.Bold);
-    public static readonly Font FontSmall = new("Segoe UI", 8.25f, FontStyle.Regular);
-    public static readonly Font FontMono = new("Consolas", 8.75f, FontStyle.Regular);
+    // Readable, well-proportioned Segoe UI type scale
+    public static readonly Font FontAppBrand = new("Segoe UI Semibold", 14.5f, FontStyle.Bold);
+    public static readonly Font FontPageTitle = new("Segoe UI Semibold", 15.5f, FontStyle.Bold);
+    public static readonly Font FontSection = new("Segoe UI Semibold", 10.75f, FontStyle.Bold);
+    public static readonly Font FontBody = new("Segoe UI", 9.75f, FontStyle.Regular);
+    public static readonly Font FontBodyBold = new("Segoe UI Semibold", 9.75f, FontStyle.Bold);
+    public static readonly Font FontSmall = new("Segoe UI", 8.75f, FontStyle.Regular);
+    public static readonly Font FontMono = new("Consolas", 9.25f, FontStyle.Regular);
 
     public static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
     {
@@ -40,28 +45,32 @@ internal static class Theme
         return path;
     }
 
-    public static Button CreateActionButton(string text, Color? accent = null)
+    public static Button CreateActionButton(string text, Color? accent = null, int height = 36)
     {
         var borderColor = accent ?? Border;
         var btn = new Button
         {
             Text = text,
             FlatStyle = FlatStyle.Flat,
-            BackColor = BgControl,
+            BackColor = accent.HasValue ? Color.FromArgb(28, accent.Value) : BgControl,
             ForeColor = TextPrimary,
             Font = FontBodyBold,
             Cursor = Cursors.Hand,
-            Height = 32,
-            AutoSize = false
+            Height = height,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(110, height),
+            Padding = new Padding(14, 0, 14, 0),
+            Margin = new Padding(0, 0, 10, 6)
         };
         btn.FlatAppearance.BorderColor = borderColor;
         btn.FlatAppearance.BorderSize = 1;
-        btn.FlatAppearance.MouseOverBackColor = BgHover;
+        btn.FlatAppearance.MouseOverBackColor = accent.HasValue ? Color.FromArgb(46, accent.Value) : BgHover;
         btn.FlatAppearance.MouseDownBackColor = BgCard;
         return btn;
     }
 
-    public static ComboBox CreateDarkComboBox()
+    public static ComboBox CreateDarkComboBox(int width = 200)
     {
         return new ComboBox
         {
@@ -69,7 +78,8 @@ internal static class Theme
             FlatStyle = FlatStyle.Flat,
             BackColor = BgControl,
             ForeColor = TextPrimary,
-            Font = FontBody
+            Font = FontBody,
+            Width = width
         };
     }
 
@@ -82,8 +92,57 @@ internal static class Theme
             BackColor = Color.Transparent,
             Font = FontBody,
             AutoSize = true,
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Padding = new Padding(2, 2, 0, 2)
         };
+    }
+
+    public static Label CreatePageHeader(string title, string subtitle, out Panel headerPanel)
+    {
+        headerPanel = new Panel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 0, 0, 16)
+        };
+
+        var stack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var titleLbl = new Label
+        {
+            Text = title,
+            Font = FontPageTitle,
+            ForeColor = TextPrimary,
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 4)
+        };
+
+        var subLbl = new Label
+        {
+            Text = subtitle,
+            Font = FontBody,
+            ForeColor = TextSecondary,
+            AutoSize = true,
+            MaximumSize = new Size(680, 0),
+            Margin = new Padding(0)
+        };
+
+        stack.Controls.Add(titleLbl, 0, 0);
+        stack.Controls.Add(subLbl, 0, 1);
+        headerPanel.Controls.Add(stack);
+        return subLbl;
     }
 
     public static Icon CreateStatusIcon(GpuMode gpuMode, PowerSource powerSource)
@@ -106,7 +165,6 @@ internal static class Theme
         using (var ringPen = new Pen(ringColor, 3f))
             g.DrawEllipse(ringPen, 3, 3, 26, 26);
 
-        // Draw subtle lightning bolt (AC) or leaf/dot (Battery) glyph in center
         PointF[] bolt =
         [
             new(17.5f, 7f),

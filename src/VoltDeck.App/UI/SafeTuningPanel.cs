@@ -6,8 +6,8 @@ using VoltDeck.Core.Services;
 namespace VoltDeck.App.UI;
 
 /// <summary>
-/// Safe CPU & GPU Undervolting / Efficiency Overclocking panel gated by the Hardware Pre-Check
-/// and protected by clamped bounds + BSOD Crash-Guard recovery.
+/// Spacious, DPI-safe Safe CPU & GPU Undervolting / Efficiency OC page gated by Hardware Pre-Check
+/// and protected by clamped hardware limits + automatic BSOD Crash-Guard recovery.
 /// </summary>
 internal sealed class SafeTuningPanel : Panel
 {
@@ -15,7 +15,6 @@ internal sealed class SafeTuningPanel : Panel
     private HardwarePreCheckReport _report;
 
     // Status & crash guard banner
-    private readonly Panel _bannerPanel;
     private readonly Label _bannerLabel;
     private readonly Button _confirmStableBtn;
     private readonly Button _openPreCheckBtn;
@@ -58,25 +57,24 @@ internal sealed class SafeTuningPanel : Panel
         Dock = DockStyle.Fill;
         AutoScroll = true;
         BackColor = Theme.BgWindow;
+        Padding = new Padding(0, 0, 10, 12);
 
-        // === TOP SAFETY / CRASH-GUARD BANNER ===
-        _bannerPanel = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 72,
-            BackColor = Theme.BgCard,
-            Padding = new Padding(12)
-        };
+        Theme.CreatePageHeader(
+            "Safe CPU & GPU Tuning",
+            "Hardware-verified AMD Ryzen undervolting, TDP limits, and NVIDIA RTX VF curve tuning with BSOD Crash-Guard.",
+            out var pageHdr);
+
+        // === STATUS / CRASH-GUARD CARD ===
+        var bannerCard = new SectionCard("Safety & Hardware Verification Status");
         _bannerLabel = new Label
         {
-            Location = new Point(12, 8),
-            Size = new Size(440, 56),
-            Font = Theme.FontSmall,
-            ForeColor = Theme.TextSecondary
+            AutoSize = true,
+            MaximumSize = new Size(640, 0),
+            Font = Theme.FontBody,
+            ForeColor = Theme.TextSecondary,
+            Margin = new Padding(0, 0, 0, 12)
         };
-        _confirmStableBtn = Theme.CreateActionButton("Mark Stable", Theme.AccentEmerald);
-        _confirmStableBtn.Size = new Size(105, 30);
-        _confirmStableBtn.Location = new Point(460, 20);
+        _confirmStableBtn = Theme.CreateActionButton("Mark Current Tuning Stable", Theme.AccentEmerald);
         _confirmStableBtn.Visible = false;
         _confirmStableBtn.Click += (_, _) =>
         {
@@ -85,41 +83,26 @@ internal sealed class SafeTuningPanel : Panel
             StatusReported?.Invoke(this, ("Marked current CPU/GPU tuning stable (Crash-Guard cleared).", false));
         };
 
-        _openPreCheckBtn = Theme.CreateActionButton("Hardware Pre-Check", Theme.AccentCyan);
-        _openPreCheckBtn.Size = new Size(148, 30);
-        _openPreCheckBtn.Location = new Point(525, 20);
+        _openPreCheckBtn = Theme.CreateActionButton("Open Hardware Pre-Check", Theme.AccentCyan);
         _openPreCheckBtn.Click += (_, _) => OpenPreCheckRequested?.Invoke(this, EventArgs.Empty);
 
-        _bannerPanel.Controls.AddRange([_bannerLabel, _confirmStableBtn, _openPreCheckBtn]);
+        bannerCard.Body.Controls.Add(StackVertical(_bannerLabel, WrapInline(_confirmStableBtn, _openPreCheckBtn)));
 
-        // === CARD 1: AMD RYZEN CPU SAFE UNDERVOLT & TDP ===
+        // === CARD 1: AMD RYZEN CPU ===
         var cpuCard = new SectionCard(
-            "AMD Ryzen CPU — Safe Curve Optimizer Undervolt, TDP & Boost",
-            "Negative Curve Optimizer lowers voltage so Precision Boost 2 sustains higher clocks at lower temps")
-        {
-            Dock = DockStyle.Top,
-            Height = 235
-        };
+            "AMD Ryzen CPU — Undervolt, TDP & Boost",
+            "Negative Curve Optimizer lowers voltage so Precision Boost 2 sustains higher clocks at cooler temps.");
 
-        var cpuGrid = new TableLayoutPanel
-        {
-            Location = new Point(12, 52),
-            Size = new Size(655, 174),
-            ColumnCount = 2,
-            BackColor = Color.Transparent
-        };
-        cpuGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235));
-        cpuGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var cpuGrid = CreateTwoColGrid(250);
 
         _applyBoostCheck = Theme.CreateDarkCheckBox("Windows CPU Boost Policy");
         _applyBoostCheck.CheckedChanged += (_, _) => UpdateControlStates();
-        _boostModeCombo = Theme.CreateDarkComboBox();
-        _boostModeCombo.Width = 220;
-        _boostModeCombo.Items.AddRange(["Disabled (Coolest/Silent)", "Enabled", "Aggressive (Stock AC)", "Efficient Enabled", "Efficient Aggressive"]);
+        _boostModeCombo = Theme.CreateDarkComboBox(245);
+        _boostModeCombo.Items.AddRange(["Disabled (Coolest / Silent)", "Enabled", "Aggressive (Stock AC)", "Efficient Enabled", "Efficient Aggressive"]);
         _boostModeCombo.SelectedIndex = 4;
         AddRow(cpuGrid, _applyBoostCheck, _boostModeCombo);
 
-        _applyCoCheck = Theme.CreateDarkCheckBox("AMD Curve Optimizer (Undervolt)");
+        _applyCoCheck = Theme.CreateDarkCheckBox("Curve Optimizer (Undervolt)");
         _applyCoCheck.CheckedChanged += (_, _) => UpdateControlStates();
         _coSlider = new TrackBar
         {
@@ -127,19 +110,19 @@ internal sealed class SafeTuningPanel : Panel
             Maximum = 0,
             Value = -10,
             TickFrequency = 5,
-            Width = 210,
-            Height = 26,
+            Width = 225,
+            Height = 30,
             BackColor = Theme.BgCard
         };
         _coLabel = new Label
         {
-            Text = "-10 (All-Core)",
+            Text = "-10  (All-Core UV)",
             ForeColor = Theme.AccentEmerald,
             Font = Theme.FontBodyBold,
             AutoSize = true,
-            Padding = new Padding(6, 5, 0, 0)
+            Padding = new Padding(8, 6, 0, 0)
         };
-        _coSlider.ValueChanged += (_, _) => _coLabel.Text = _coSlider.Value == 0 ? "0 (Stock)" : $"{_coSlider.Value} (All-Core UV)";
+        _coSlider.ValueChanged += (_, _) => _coLabel.Text = _coSlider.Value == 0 ? "0  (Stock)" : $"{_coSlider.Value}  (All-Core UV)";
         AddRow(cpuGrid, _applyCoCheck, WrapInline(_coSlider, _coLabel));
 
         _applyTdpCheck = Theme.CreateDarkCheckBox("APU Power Limits (SPL / sPPT)");
@@ -147,33 +130,21 @@ internal sealed class SafeTuningPanel : Panel
         _splNum = CreateNumeric(15, 54, 35);
         _spptNum = CreateNumeric(15, 54, 45);
         AddRow(cpuGrid, _applyTdpCheck, WrapInline(
-            CreateSmallLabel("Sustained:"), _splNum, CreateSmallLabel("W   Boost:"), _spptNum, CreateSmallLabel("W")));
+            CreateSmallLabel("Sustained:"), _splNum, CreateSmallLabel("W    Boost:"), _spptNum, CreateSmallLabel("W")));
 
-        _applyTempCheck = Theme.CreateDarkCheckBox("CPU Thermal Target (Tctl)");
+        _applyTempCheck = Theme.CreateDarkCheckBox("CPU Temp Limit (Tctl)");
         _applyTempCheck.CheckedChanged += (_, _) => UpdateControlStates();
         _tempNum = CreateNumeric(75, 95, 85);
-        AddRow(cpuGrid, _applyTempCheck, WrapInline(_tempNum, CreateSmallLabel("°C max throttle target (75–95 °C)")));
+        AddRow(cpuGrid, _applyTempCheck, WrapInline(_tempNum, CreateSmallLabel("°C  (safe range 75–95 °C)")));
 
-        cpuCard.Controls.Add(cpuGrid);
+        cpuCard.Body.Controls.Add(cpuGrid);
 
-        // === CARD 2: NVIDIA RTX SAFE VF UNDERVOLT / OVERCLOCK ===
+        // === CARD 2: NVIDIA RTX GPU ===
         var gpuCard = new SectionCard(
-            "NVIDIA RTX GPU — Safe VF Curve Shift & Clock Ceiling",
-            "Positive core offset + fixed 85 W TGP (or clock cap) runs higher clocks at lower voltage; skipped in Eco mode")
-        {
-            Dock = DockStyle.Top,
-            Height = 225
-        };
+            "NVIDIA RTX GPU — VF Curve Shift & Clock Ceiling",
+            "Positive core offset at a fixed TGP (or peak clock cap) delivers higher clocks at lower voltage. Skipped in Eco mode.");
 
-        var gpuGrid = new TableLayoutPanel
-        {
-            Location = new Point(12, 52),
-            Size = new Size(655, 162),
-            ColumnCount = 2,
-            BackColor = Color.Transparent
-        };
-        gpuGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235));
-        gpuGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var gpuGrid = CreateTwoColGrid(250);
 
         _applyGpuOffsetCheck = Theme.CreateDarkCheckBox("NVIDIA VF Clock Offsets (NVML)");
         _applyGpuOffsetCheck.CheckedChanged += (_, _) => UpdateControlStates();
@@ -183,8 +154,8 @@ internal sealed class SafeTuningPanel : Panel
             Maximum = 175,
             Value = 0,
             TickFrequency = 25,
-            Width = 210,
-            Height = 26,
+            Width = 225,
+            Height = 30,
             BackColor = Theme.BgCard
         };
         _gpuCoreLabel = new Label
@@ -193,7 +164,7 @@ internal sealed class SafeTuningPanel : Panel
             ForeColor = Theme.AccentCyan,
             Font = Theme.FontBodyBold,
             AutoSize = true,
-            Padding = new Padding(6, 5, 0, 0)
+            Padding = new Padding(8, 6, 0, 0)
         };
         _gpuCoreSlider.ValueChanged += (_, _) => _gpuCoreLabel.Text = $"Core: {_gpuCoreSlider.Value:+#;-#;0} MHz";
         AddRow(gpuGrid, _applyGpuOffsetCheck, WrapInline(_gpuCoreSlider, _gpuCoreLabel));
@@ -204,8 +175,8 @@ internal sealed class SafeTuningPanel : Panel
             Maximum = 500,
             Value = 0,
             TickFrequency = 50,
-            Width = 210,
-            Height = 26,
+            Width = 225,
+            Height = 30,
             BackColor = Theme.BgCard
         };
         _gpuMemLabel = new Label
@@ -214,7 +185,7 @@ internal sealed class SafeTuningPanel : Panel
             ForeColor = Theme.AccentCyan,
             Font = Theme.FontBodyBold,
             AutoSize = true,
-            Padding = new Padding(6, 5, 0, 0)
+            Padding = new Padding(8, 6, 0, 0)
         };
         _gpuMemSlider.ValueChanged += (_, _) => _gpuMemLabel.Text = $"Mem: +{_gpuMemSlider.Value} MHz";
         AddRow(gpuGrid, CreateSmallLabel("GDDR7 Memory Offset (0..+500)"), WrapInline(_gpuMemSlider, _gpuMemLabel));
@@ -227,8 +198,8 @@ internal sealed class SafeTuningPanel : Panel
             Maximum = 2700,
             Value = 2400,
             TickFrequency = 150,
-            Width = 210,
-            Height = 26,
+            Width = 225,
+            Height = 30,
             BackColor = Theme.BgCard
         };
         _gpuCapLabel = new Label
@@ -237,28 +208,27 @@ internal sealed class SafeTuningPanel : Panel
             ForeColor = Theme.AccentAmber,
             Font = Theme.FontBodyBold,
             AutoSize = true,
-            Padding = new Padding(6, 5, 0, 0)
+            Padding = new Padding(8, 6, 0, 0)
         };
         _gpuCapSlider.ValueChanged += (_, _) => _gpuCapLabel.Text = $"Max: {_gpuCapSlider.Value} MHz";
         AddRow(gpuGrid, _applyGpuCapCheck, WrapInline(_gpuCapSlider, _gpuCapLabel));
 
-        gpuCard.Controls.Add(gpuGrid);
+        gpuCard.Body.Controls.Add(gpuGrid);
 
-        // === ACTION BAR ===
-        var actionBar = new FlowLayoutPanel
+        // === ACTION ROW ===
+        var actionPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 46,
-            Padding = new Padding(0, 8, 0, 0),
-            BackColor = Color.Transparent
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 4, 0, 12)
         };
 
-        _applyBtn = Theme.CreateActionButton("Apply Safe Tuning", Theme.AccentEmerald);
-        _applyBtn.Width = 175;
+        _applyBtn = Theme.CreateActionButton("Apply Safe Tuning", Theme.AccentEmerald, height: 40);
         _applyBtn.Click += async (_, _) => await ApplyFromUiAsync();
 
-        _presetBtn = Theme.CreateActionButton("Load AERO X16 Cool+Fast Preset", Theme.AccentCyan);
-        _presetBtn.Width = 245;
+        _presetBtn = Theme.CreateActionButton("Load AERO X16 Cool + Fast Preset", Theme.AccentCyan, height: 40);
         _presetBtn.Click += (_, _) =>
         {
             var preset = TuningSafetyPolicy.ClampToSafeBounds(
@@ -266,11 +236,10 @@ internal sealed class SafeTuningPanel : Panel
                 _report.SafeBounds);
             preset.TuningUnlockedByUser = _orchestrator.Settings.Tuning.TuningUnlockedByUser;
             LoadTuning(preset);
-            StatusReported?.Invoke(this, ("Loaded AERO X16 Safe Cool+Fast preset (click 'Apply Safe Tuning' to activate).", false));
+            StatusReported?.Invoke(this, ("Loaded AERO X16 Safe Cool+Fast preset — click 'Apply Safe Tuning' to activate.", false));
         };
 
-        _resetBtn = Theme.CreateActionButton("Reset All to Stock", Theme.AccentRose);
-        _resetBtn.Width = 165;
+        _resetBtn = Theme.CreateActionButton("Reset All to Stock", Theme.AccentRose, height: 40);
         _resetBtn.Click += async (_, _) =>
         {
             var res = await _orchestrator.ResetTuningToStockAsync(_report);
@@ -279,16 +248,19 @@ internal sealed class SafeTuningPanel : Panel
             StatusReported?.Invoke(this, (res.Message, !res.Success));
         };
 
-        actionBar.Controls.AddRange([_applyBtn, _presetBtn, _resetBtn]);
+        actionPanel.Controls.AddRange([_applyBtn, _presetBtn, _resetBtn]);
 
-        // Add in reverse DockStyle.Top order
-        Controls.Add(actionBar);
-        Controls.Add(CreateSpacer());
-        Controls.Add(gpuCard);
-        Controls.Add(CreateSpacer());
-        Controls.Add(cpuCard);
-        Controls.Add(CreateSpacer());
-        Controls.Add(_bannerPanel);
+        // Add top-to-bottom in reverse DockStyle.Top order
+        Control[] ordered = [pageHdr, bannerCard, cpuCard, gpuCard, actionPanel];
+        for (int i = ordered.Length - 1; i >= 0; i--)
+        {
+            ordered[i].Dock = DockStyle.Top;
+            Controls.Add(ordered[i]);
+            if (i > 0)
+            {
+                Controls.Add(new Panel { Dock = DockStyle.Top, Height = 14, BackColor = Color.Transparent });
+            }
+        }
 
         UpdateReport(_report);
         LoadTuning(_orchestrator.Settings.Tuning);
@@ -327,7 +299,7 @@ internal sealed class SafeTuningPanel : Panel
 
         _applyCoCheck.Checked = safe.ApplyCpuUndervolt;
         _coSlider.Value = Math.Clamp(safe.CurveOptimizerAllCore, _coSlider.Minimum, _coSlider.Maximum);
-        _coLabel.Text = _coSlider.Value == 0 ? "0 (Stock)" : $"{_coSlider.Value} (All-Core UV)";
+        _coLabel.Text = _coSlider.Value == 0 ? "0  (Stock)" : $"{_coSlider.Value}  (All-Core UV)";
 
         _applyTdpCheck.Checked = safe.ApplyCpuTdpLimits;
         _splNum.Value = Math.Clamp(safe.CpuSustainedPowerWatts, (int)_splNum.Minimum, (int)_splNum.Maximum);
@@ -387,37 +359,32 @@ internal sealed class SafeTuningPanel : Panel
         if (_orchestrator.CrashGuardTrippedOnStartup && !crashGuardPending)
         {
             _bannerLabel.Text =
-                "CRASH-GUARD NOTICE: Previous session ended unexpectedly while custom tuning was active.\n" +
+                "CRASH-GUARD RECOVERY: The previous session ended unexpectedly while custom tuning was active. " +
                 "VoltDeck automatically disabled CPU undervolt & GPU clock offsets on startup to prevent boot loops.";
             _bannerLabel.ForeColor = Theme.AccentRose;
             _confirmStableBtn.Visible = false;
-            _openPreCheckBtn.Location = new Point(520, 20);
         }
         else if (!unlocked)
         {
             _bannerLabel.Text =
-                "SAFE TUNING LOCKED: Run & confirm the Hardware Pre-Check first so VoltDeck verifies your\n" +
-                "AMD CPU / NVIDIA GPU eligibility and sets clamped safety limits.";
+                "SAFE TUNING LOCKED: Run and confirm the Hardware Pre-Check first so VoltDeck verifies your " +
+                "AMD CPU & NVIDIA GPU eligibility and sets clamped safety limits.";
             _bannerLabel.ForeColor = Theme.AccentAmber;
             _confirmStableBtn.Visible = false;
-            _openPreCheckBtn.Location = new Point(520, 20);
         }
         else if (crashGuardPending)
         {
             _bannerLabel.Text =
-                "CRASH-GUARD ARMED: Test your laptop under a light load or game, then click 'Mark Stable'.\n" +
-                "If a crash occurs before confirmation, VoltDeck automatically reverts to stock on reboot.";
+                "CRASH-GUARD ARMED: Test your laptop under normal load or a game, then click 'Mark Current Tuning Stable'. " +
+                "If Windows crashes before confirmation, VoltDeck automatically reverts to stock on reboot.";
             _bannerLabel.ForeColor = Theme.AccentEmerald;
             _confirmStableBtn.Visible = true;
-            _confirmStableBtn.Location = new Point(410, 20);
-            _openPreCheckBtn.Location = new Point(522, 20);
         }
         else
         {
             _bannerLabel.Text = $"VERIFIED HARDWARE: {_report.CpuName}\n{_report.SafeBounds.TuningSummaryNote}";
             _bannerLabel.ForeColor = Theme.TextSecondary;
             _confirmStableBtn.Visible = false;
-            _openPreCheckBtn.Location = new Point(520, 20);
         }
 
         UpdateControlStates();
@@ -452,14 +419,49 @@ internal sealed class SafeTuningPanel : Panel
         _presetBtn.Enabled = unlocked;
     }
 
+    private static TableLayoutPanel CreateTwoColGrid(int leftColWidth)
+    {
+        var grid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, leftColWidth));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        return grid;
+    }
+
     private static void AddRow(TableLayoutPanel grid, Control left, Control right)
     {
-        left.Margin = new Padding(0, 5, 8, 5);
-        right.Margin = new Padding(0, 4, 0, 4);
+        left.Margin = new Padding(0, 8, 12, 8);
+        right.Margin = new Padding(0, 5, 0, 8);
         int row = grid.RowCount++;
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.Controls.Add(left, 0, row);
         grid.Controls.Add(right, 1, row);
+    }
+
+    private static TableLayoutPanel StackVertical(params Control[] items)
+    {
+        var stack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            BackColor = Color.Transparent
+        };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (int i = 0; i < items.Length; i++)
+        {
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stack.Controls.Add(items[i], 0, i);
+        }
+        return stack;
     }
 
     private static NumericUpDown CreateNumeric(int min, int max, int val) => new()
@@ -467,7 +469,7 @@ internal sealed class SafeTuningPanel : Panel
         Minimum = min,
         Maximum = max,
         Value = Math.Clamp(val, min, max),
-        Width = 62,
+        Width = 68,
         BackColor = Theme.BgControl,
         ForeColor = Theme.TextPrimary,
         Font = Theme.FontBody
@@ -479,7 +481,7 @@ internal sealed class SafeTuningPanel : Panel
         ForeColor = Theme.TextSecondary,
         Font = Theme.FontSmall,
         AutoSize = true,
-        Padding = new Padding(4, 5, 4, 0)
+        Padding = new Padding(4, 6, 4, 0)
     };
 
     private static FlowLayoutPanel WrapInline(params Control[] controls)
@@ -489,13 +491,11 @@ internal sealed class SafeTuningPanel : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            WrapContents = true,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         foreach (var c in controls) flow.Controls.Add(c);
         return flow;
     }
-
-    private static Panel CreateSpacer() => new() { Dock = DockStyle.Top, Height = 10, BackColor = Color.Transparent };
 }

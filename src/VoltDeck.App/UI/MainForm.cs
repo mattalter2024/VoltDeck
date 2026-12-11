@@ -22,29 +22,19 @@ internal sealed class MainForm : Form
     private readonly SimulatedHardwareBackend? _simBackend;
     private HardwarePreCheckReport _preCheckReport;
 
-    // Header telemetry
-    private readonly Label _powerBadge;
-    private readonly Label _gpuBadge;
-    private readonly Label _displayBadge;
-    private readonly Label _kbBadge;
+    // Sidebar status summary
+    private readonly Label _sidePowerLabel;
+    private readonly Label _sideGpuLabel;
+    private readonly Label _sideDisplayLabel;
+    private readonly Label _sideKbLabel;
     private readonly Label _overrideBadge;
     private readonly Label _statusFooter;
 
-    // Navigation
-    private readonly Button _tabLiveBtn;
-    private readonly Button _tabKeyboardBtn;
-    private readonly Button _tabTuningBtn;
-    private readonly Button _tabProfilesBtn;
-    private readonly Button _tabExtrasBtn;
-    private readonly Button _tabLogBtn;
-    private readonly Panel _livePage;
-    private readonly Panel _keyboardPage;
-    private readonly SafeTuningPanel _tuningPage;
-    private readonly Panel _profilesPage;
-    private readonly Panel _extrasPage;
-    private readonly Panel _logPage;
+    // Left sidebar navigation buttons & content pages
+    private readonly Button[] _navButtons;
+    private readonly Control[] _pages;
 
-    // Live Control widgets
+    // Page 0: GPU Control
     private readonly SegmentedButtonGroup<GpuMode> _gpuModeSelector;
     private readonly Label _gpuSafetyLabel;
     private readonly Label _gpuAdaptersLabel;
@@ -52,13 +42,14 @@ internal sealed class MainForm : Form
     private readonly Label _gpuPlLabel;
     private readonly Button _applyGpuPlBtn;
 
+    // Page 1: Display & Power
     private readonly SegmentedButtonGroup<int> _refreshRateSelector;
     private readonly TrackBar _brightnessSlider;
     private readonly Label _brightnessLabel;
     private readonly ComboBox _sleepTimeoutCombo;
     private readonly SegmentedButtonGroup<WindowsPowerPlan> _powerPlanSelector;
 
-    // Keyboard RGB page widgets
+    // Page 2: Keyboard RGB
     private readonly SegmentedButtonGroup<KeyboardBacklightMode> _kbModeSelector;
     private readonly Label _kbDeviceStatusLabel;
     private readonly Panel _kbSelectedSwatch;
@@ -69,7 +60,7 @@ internal sealed class MainForm : Form
     private readonly CheckBox _kbWatchdogCheck;
     private string _liveKbColorHex = "#38BDF8";
 
-    // Profiles page widgets
+    // Page 3: On / Off Profiles
     private readonly Button _editAcBtn;
     private readonly Button _editDcBtn;
     private readonly ProfileEditorPanel _acEditor;
@@ -81,11 +72,13 @@ internal sealed class MainForm : Form
     private readonly CheckBox _startWithWindowsCheck;
     private readonly CheckBox _minimizeToTrayCheck;
 
-    // Extras page widgets
-    private readonly TextBox _servicesBox;
-    private readonly Label _modelSummaryLabel;
+    // Page 4: Safe Tuning
+    private readonly SafeTuningPanel _tuningPage;
 
-    // Log page
+    // Page 5: AERO X16 Tools
+    private readonly TextBox _servicesBox;
+
+    // Page 6: Activity Log
     private readonly RichTextBox _logBox;
 
     private readonly System.Windows.Forms.Timer _telemetryTimer;
@@ -95,8 +88,8 @@ internal sealed class MainForm : Form
 
     private static readonly (string Label, int Minutes)[] SleepOptions =
     [
-        ("1 min", 1), ("2 min", 2), ("3 min", 3), ("5 min", 5),
-        ("10 min", 10), ("15 min", 15), ("30 min", 30), ("Never", 0)
+        ("1 minute", 1), ("2 minutes", 2), ("3 minutes", 3), ("5 minutes", 5),
+        ("10 minutes", 10), ("15 minutes", 15), ("30 minutes", 30), ("Never", 0)
     ];
 
     private static readonly (string Name, string Hex)[] QuickSwatches =
@@ -132,12 +125,13 @@ internal sealed class MainForm : Form
 
         var (mfr, model, isAeroX16) = (preCheckReport.Manufacturer, preCheckReport.Model, preCheckReport.IsAeroX16);
 
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = simBackend is null
-            ? $"VoltDeck — {(isAeroX16 ? "AERO X16 Edition" : "GPU, Display & Keyboard Control")}"
+            ? $"VoltDeck — {(isAeroX16 ? "AERO X16 Edition" : "GPU & Display Power Control")}"
             : "VoltDeck — AERO X16 Edition [Simulation Mode]";
 
-        Size = new Size(740, 790);
-        MinimumSize = new Size(710, 720);
+        Size = new Size(980, 740);
+        MinimumSize = new Size(860, 620);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Theme.BgWindow;
         ForeColor = Theme.TextPrimary;
@@ -146,172 +140,218 @@ internal sealed class MainForm : Form
 
         var initialDisplay = _displayController.GetPrimaryDisplayInfo();
 
-        // === TOP HEADER ===
-        var header = new Panel
+        // === BOTTOM STATUS BAR ===
+        _statusFooter = new Label
+        {
+            Dock = DockStyle.Bottom,
+            Height = 32,
+            BackColor = Theme.BgSidebar,
+            ForeColor = Theme.TextSecondary,
+            Font = Theme.FontSmall,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(18, 0, 18, 0),
+            Text = "Ready."
+        };
+
+        // === LEFT SIDEBAR NAVIGATION ===
+        var sidebar = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 232,
+            BackColor = Theme.BgSidebar,
+            Padding = new Padding(16, 18, 16, 16)
+        };
+
+        var sidebarStack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            BackColor = Color.Transparent
+        };
+        sidebarStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        // Brand header
+        var brandPanel = new Panel
         {
             Dock = DockStyle.Top,
-            Height = simBackend is null ? 108 : 142,
-            BackColor = Theme.BgCard,
-            Padding = new Padding(16, 10, 16, 10)
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = new Padding(0, 0, 0, 14)
         };
-
-        var titleLbl = new Label
+        var brandTitle = new Label
         {
             Text = "VOLTDECK",
-            Font = Theme.FontTitle,
+            Font = Theme.FontAppBrand,
             ForeColor = Theme.TextPrimary,
             AutoSize = true,
-            Location = new Point(16, 10)
+            Dock = DockStyle.Top
         };
-
-        var modelChip = new Label
+        var brandSub = new Label
         {
-            Text = isAeroX16 ? "AERO X16" : model,
+            Text = isAeroX16 ? "GIGABYTE AERO X16" : model,
             Font = Theme.FontSmall,
             ForeColor = Theme.AccentCyan,
-            BackColor = Color.FromArgb(32, Theme.AccentCyan),
             AutoSize = true,
-            Padding = new Padding(6, 2, 6, 2),
-            Location = new Point(122, 13)
+            Dock = DockStyle.Top,
+            Padding = new Padding(0, 2, 0, 0)
         };
+        brandPanel.Controls.Add(brandSub);
+        brandPanel.Controls.Add(brandTitle);
 
-        var subLbl = new Label
+        // Compact live status card inside sidebar
+        var statusSummaryCard = new Panel
         {
-            Text = "GPU, Display Power, Keyboard RGB & AC/Battery Automation",
-            Font = Theme.FontSmall,
-            ForeColor = Theme.TextSecondary,
+            Dock = DockStyle.Top,
             AutoSize = true,
-            Location = new Point(214, 15)
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Theme.BgCard,
+            Padding = new Padding(12, 10, 12, 10),
+            Margin = new Padding(0, 0, 0, 16)
         };
+        var statusLines = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            BackColor = Color.Transparent
+        };
+        statusLines.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
+        _sidePowerLabel = CreateSideStatusLabel("Power: Detecting...", Theme.AccentCyan);
+        _sideGpuLabel = CreateSideStatusLabel("GPU: Detecting...", Theme.AccentEmerald);
+        _sideDisplayLabel = CreateSideStatusLabel("Display: Detecting...", Theme.TextPrimary);
+        _sideKbLabel = CreateSideStatusLabel("Keyboard: Detecting...", Theme.TextSecondary);
         _overrideBadge = new Label
         {
-            Text = "MANUAL OVERRIDE",
+            Text = "Manual Override Active",
             Font = Theme.FontSmall,
             ForeColor = Theme.AccentAmber,
-            BackColor = Color.FromArgb(40, Theme.AccentAmber),
             AutoSize = true,
-            Padding = new Padding(6, 2, 6, 2),
-            Location = new Point(575, 13),
+            Margin = new Padding(0, 4, 0, 0),
             Visible = false
         };
 
-        var telemetryStrip = new FlowLayoutPanel
+        statusLines.Controls.Add(_sidePowerLabel, 0, 0);
+        statusLines.Controls.Add(_sideGpuLabel, 0, 1);
+        statusLines.Controls.Add(_sideDisplayLabel, 0, 2);
+        statusLines.Controls.Add(_sideKbLabel, 0, 3);
+        statusLines.Controls.Add(_overrideBadge, 0, 4);
+        statusSummaryCard.Controls.Add(statusLines);
+
+        // Vertical nav buttons
+        var navStack = new FlowLayoutPanel
         {
-            Location = new Point(14, 46),
-            Size = new Size(695, 48),
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
             BackColor = Color.Transparent,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true
+            Margin = new Padding(0)
         };
 
-        _powerBadge = CreateTelemetryBadge("Power: Detecting...", Theme.AccentCyan);
-        _gpuBadge = CreateTelemetryBadge("GPU: Detecting...", Theme.AccentEmerald);
-        _displayBadge = CreateTelemetryBadge("Display: Detecting...", Theme.TextPrimary);
-        _kbBadge = CreateTelemetryBadge("KB: Detecting...", Theme.AccentCyan);
+        var navLabels = new[]
+        {
+            "GPU Control",
+            "Display & Power",
+            "Keyboard RGB",
+            "On / Off Profiles",
+            "Safe Tuning",
+            "AERO X16 Tools",
+            "Activity Log"
+        };
+        _navButtons = new Button[navLabels.Length];
+        for (int i = 0; i < navLabels.Length; i++)
+        {
+            int idx = i;
+            var btn = CreateSidebarNavButton(navLabels[i], active: i == 0);
+            btn.Click += (_, _) =>
+            {
+                if (idx == 5) RefreshGigabyteServices();
+                ShowPage(idx);
+            };
+            _navButtons[i] = btn;
+            navStack.Controls.Add(btn);
+        }
 
-        telemetryStrip.Controls.AddRange([_powerBadge, _gpuBadge, _displayBadge, _kbBadge]);
-        header.Controls.AddRange([titleLbl, modelChip, subLbl, _overrideBadge, telemetryStrip]);
+        sidebarStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        sidebarStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        sidebarStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        sidebarStack.Controls.Add(brandPanel, 0, 0);
+        sidebarStack.Controls.Add(statusSummaryCard, 0, 1);
+        sidebarStack.Controls.Add(navStack, 0, 2);
 
         if (simBackend is not null)
         {
-            var simStrip = new FlowLayoutPanel
+            var simBox = new FlowLayoutPanel
             {
-                Location = new Point(14, 100),
-                Size = new Size(695, 34),
-                BackColor = Color.Transparent
-            };
-            var simLbl = new Label
-            {
-                Text = "AERO X16 SIM:",
-                ForeColor = Theme.AccentAmber,
-                Font = Theme.FontBodyBold,
+                Dock = DockStyle.Bottom,
                 AutoSize = true,
-                Padding = new Padding(0, 6, 6, 0)
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                BackColor = Theme.BgCard,
+                Padding = new Padding(10)
             };
-            var btnSimAc = Theme.CreateActionButton("Plug In (AC)", Theme.AccentCyan);
-            btnSimAc.Width = 108; btnSimAc.Height = 28;
-            btnSimAc.Click += (_, _) => simBackend.SimulatePowerSource(PowerSource.PluggedIn, 92);
-
-            var btnSimDc = Theme.CreateActionButton("Unplug (Battery)", Theme.AccentAmber);
-            btnSimDc.Width = 130; btnSimDc.Height = 28;
-            btnSimDc.Click += (_, _) => simBackend.SimulatePowerSource(PowerSource.OnBattery, 78);
-
-            var btnSimLow = Theme.CreateActionButton("Low Batt (15%)", Theme.AccentRose);
-            btnSimLow.Width = 122; btnSimLow.Height = 28;
-            btnSimLow.Click += (_, _) => simBackend.SimulatePowerSource(PowerSource.OnBattery, 15);
-
-            var btnSimIdle = Theme.CreateActionButton("Sim Idle Timeout", Theme.AccentEmerald);
-            btnSimIdle.Width = 132; btnSimIdle.Height = 28;
-            btnSimIdle.Click += (_, _) =>
+            var simHdr = new Label
+            {
+                Text = "SIMULATION CONTROLS",
+                ForeColor = Theme.AccentAmber,
+                Font = Theme.FontSmall,
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            var bAc = CreateMiniSimButton("Plug In (AC)", () => simBackend.SimulatePowerSource(PowerSource.PluggedIn, 92));
+            var bDc = CreateMiniSimButton("Unplug (Battery)", () => simBackend.SimulatePowerSource(PowerSource.OnBattery, 78));
+            var bLow = CreateMiniSimButton("Low Battery (15%)", () => simBackend.SimulatePowerSource(PowerSource.OnBattery, 15));
+            var bIdle = CreateMiniSimButton("Trigger KB Idle Off", () =>
             {
                 simBackend.SetSimulatedIdle(TimeSpan.FromMinutes(10));
                 _orchestrator.KeyboardEngine?.Step(TimeSpan.FromSeconds(1));
                 RefreshHardwareState();
-            };
-
-            var btnSimWake = Theme.CreateActionButton("Wake Input");
-            btnSimWake.Width = 92; btnSimWake.Height = 28;
-            btnSimWake.Click += (_, _) =>
-            {
-                simBackend.SetSimulatedIdle(TimeSpan.Zero);
-                _orchestrator.KeyboardEngine?.Step(TimeSpan.FromSeconds(1));
-                RefreshHardwareState();
-            };
-
-            simStrip.Controls.AddRange([simLbl, btnSimAc, btnSimDc, btnSimLow, btnSimIdle, btnSimWake]);
-            header.Controls.Add(simStrip);
+            });
+            simBox.Controls.AddRange([simHdr, bAc, bDc, bLow, bIdle]);
+            sidebar.Controls.Add(simBox);
         }
 
-        // === NAVIGATION BAR ===
-        var navBar = new FlowLayoutPanel
+        sidebar.Controls.Add(sidebarStack);
+
+        // Subtle divider between sidebar and main canvas
+        var divider = new Panel
         {
-            Dock = DockStyle.Top,
-            Height = 46,
-            BackColor = Theme.BgWindow,
-            Padding = new Padding(16, 8, 16, 4)
+            Dock = DockStyle.Left,
+            Width = 1,
+            BackColor = Theme.Divider
         };
 
-        _tabLiveBtn = CreateNavButton("Live Controls", true);
-        _tabKeyboardBtn = CreateNavButton("Keyboard RGB", false);
-        _tabTuningBtn = CreateNavButton("Safe Tuning", false);
-        _tabProfilesBtn = CreateNavButton("On / Off Profiles", false);
-        _tabExtrasBtn = CreateNavButton("AERO X16 Extras", false);
-        _tabLogBtn = CreateNavButton("Activity Log", false);
-
-        _tabLiveBtn.Click += (_, _) => ShowPage(0);
-        _tabKeyboardBtn.Click += (_, _) => ShowPage(1);
-        _tabTuningBtn.Click += (_, _) => ShowPage(2);
-        _tabProfilesBtn.Click += (_, _) => ShowPage(3);
-        _tabExtrasBtn.Click += (_, _) => { RefreshGigabyteServices(); ShowPage(4); };
-        _tabLogBtn.Click += (_, _) => ShowPage(5);
-
-        navBar.Controls.AddRange([_tabLiveBtn, _tabKeyboardBtn, _tabTuningBtn, _tabProfilesBtn, _tabExtrasBtn, _tabLogBtn]);
-
-        // === CONTENT HOST ===
+        // === RIGHT MAIN CONTENT CANVAS ===
         var contentHost = new Panel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(16, 4, 16, 8),
-            BackColor = Theme.BgWindow
+            BackColor = Theme.BgWindow,
+            Padding = new Padding(28, 22, 28, 18)
         };
 
-        // --- PAGE 0: LIVE CONTROLS ---
-        _livePage = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.BgWindow };
+        // ==========================================================
+        // PAGE 0: GPU CONTROL
+        // ==========================================================
+        var gpuPage = CreateScrollPage();
+        Theme.CreatePageHeader(
+            "GPU Control",
+            "Switch between silent iGPU-only Eco mode and full discrete NVIDIA RTX graphics.",
+            out var gpuHdr);
 
-        var gpuCard = new SectionCard("GPU Control & Discrete GPU Power", "Eco mode safely disables the RTX 50-series dGPU (~0 W) while Radeon 860M/890M drives the display")
-        {
-            Dock = DockStyle.Top,
-            Height = 215
-        };
-
-        _gpuModeSelector = new SegmentedButtonGroup<GpuMode> { Location = new Point(14, 54) };
+        var gpuModeCard = new SectionCard(
+            "Graphics Mode",
+            "Eco mode safely disables the discrete GPU at the Windows PnP level (~0 W draw on battery).");
+        _gpuModeSelector = new SegmentedButtonGroup<GpuMode>();
         _gpuModeSelector.SetOptions(
         [
-            new(GpuMode.Eco, "Eco (dGPU Off)", Theme.AccentEmerald),
-            new(GpuMode.Standard, "Standard (Hybrid)", Theme.AccentCyan),
+            new(GpuMode.Eco, "Eco  (dGPU Off)", Theme.AccentEmerald),
+            new(GpuMode.Standard, "Standard  (Hybrid)", Theme.AccentCyan),
             new(GpuMode.Performance, "Performance", Theme.AccentRose)
-        ], buttonWidth: 205);
+        ], minButtonWidth: 185, buttonHeight: 42);
         _gpuModeSelector.SelectionChanged += async (_, mode) =>
         {
             if (_suppressEvents) return;
@@ -323,81 +363,73 @@ internal sealed class MainForm : Form
 
         _gpuSafetyLabel = new Label
         {
-            Location = new Point(14, 96),
-            Size = new Size(650, 20),
-            Font = Theme.FontSmall,
-            ForeColor = Theme.AccentEmerald
-        };
-
-        _gpuAdaptersLabel = new Label
-        {
-            Location = new Point(14, 118),
-            Size = new Size(650, 42),
-            Font = Theme.FontMono,
-            ForeColor = Theme.TextSecondary
-        };
-
-        var plRow = new FlowLayoutPanel
-        {
-            Location = new Point(14, 166),
-            Size = new Size(655, 38),
-            BackColor = Color.Transparent,
-            WrapContents = false
-        };
-        var plTitle = new Label
-        {
-            Text = "RTX TGP Cap (AERO X16 35–85W):",
-            ForeColor = Theme.TextSecondary,
-            Font = Theme.FontBody,
             AutoSize = true,
-            Padding = new Padding(0, 7, 6, 0)
+            MaximumSize = new Size(640, 0),
+            Font = Theme.FontSmall,
+            ForeColor = Theme.AccentEmerald,
+            Margin = new Padding(0, 10, 0, 0)
         };
+        gpuModeCard.Body.Controls.Add(StackVertical(_gpuModeSelector, _gpuSafetyLabel));
+
+        var gpuTgpCard = new SectionCard(
+            "NVIDIA Power Limit (TGP)",
+            "Calibrated to the AERO X16 thermal envelope (35–85 W). Active when discrete GPU is enabled.");
+        var plFlow = CreateHorizontalRow();
         _gpuPlSlider = new TrackBar
         {
             Minimum = AeroX16Spec.DefaultGpuMinTgpWatts,
             Maximum = AeroX16Spec.DefaultGpuMaxTgpWatts,
             Value = AeroX16Spec.DefaultGpuMaxTgpWatts,
             TickFrequency = 5,
-            Width = 190,
-            Height = 28,
+            Width = 300,
+            Height = 32,
             BackColor = Theme.BgCard
         };
         _gpuPlLabel = new Label
         {
             Text = "85 W",
             ForeColor = Theme.AccentCyan,
-            Font = Theme.FontBodyBold,
-            Width = 54,
-            Padding = new Padding(4, 7, 4, 0)
+            Font = Theme.FontSection,
+            AutoSize = true,
+            Padding = new Padding(10, 6, 14, 0)
         };
         _gpuPlSlider.ValueChanged += (_, _) => _gpuPlLabel.Text = $"{_gpuPlSlider.Value} W";
 
-        _applyGpuPlBtn = Theme.CreateActionButton("Apply TGP", Theme.AccentCyan);
-        _applyGpuPlBtn.Width = 100;
-        _applyGpuPlBtn.Height = 30;
+        _applyGpuPlBtn = Theme.CreateActionButton("Apply Limit", Theme.AccentCyan);
         _applyGpuPlBtn.Click += async (_, _) =>
         {
             var res = await _orchestrator.ApplyManualGpuPowerLimitAsync(_gpuPlSlider.Value);
             SetFooter(res.Message, !res.Success);
             RefreshHardwareState();
         };
-        plRow.Controls.AddRange([plTitle, _gpuPlSlider, _gpuPlLabel, _applyGpuPlBtn]);
-        gpuCard.Controls.AddRange([_gpuModeSelector, _gpuSafetyLabel, _gpuAdaptersLabel, plRow]);
+        plFlow.Controls.AddRange([_gpuPlSlider, _gpuPlLabel, _applyGpuPlBtn]);
+        gpuTgpCard.Body.Controls.Add(plFlow);
 
-        var displayCard = new SectionCard("Display Power (16\" 1600p 165 Hz Panel)", "Switch refresh rate, adjust backlight brightness, and configure display sleep")
+        var gpuListCard = new SectionCard("Detected Graphics Adapters");
+        _gpuAdaptersLabel = new Label
         {
-            Dock = DockStyle.Top,
-            Height = 205
-        };
-
-        var hzLabel = new Label
-        {
-            Text = "Refresh Rate:",
-            Location = new Point(14, 58),
             AutoSize = true,
+            MaximumSize = new Size(640, 0),
+            Font = Theme.FontMono,
             ForeColor = Theme.TextSecondary
         };
-        _refreshRateSelector = new SegmentedButtonGroup<int> { Location = new Point(112, 52) };
+        gpuListCard.Body.Controls.Add(_gpuAdaptersLabel);
+
+        AddTopStack(gpuPage, gpuHdr, gpuModeCard, gpuTgpCard, gpuListCard);
+
+        // ==========================================================
+        // PAGE 1: DISPLAY & POWER
+        // ==========================================================
+        var displayPage = CreateScrollPage();
+        Theme.CreatePageHeader(
+            "Display & Windows Power",
+            "Control your 16\" 1600p 165 Hz display refresh rate, brightness, sleep timer, and power plan.",
+            out var dispHdr);
+
+        var hzCard = new SectionCard(
+            "Panel Refresh Rate",
+            "Drop to 60 Hz on battery to significantly extend runtime, or run 165 Hz when plugged in.");
+        _refreshRateSelector = new SegmentedButtonGroup<int>();
         PopulateRefreshRateButtons(initialDisplay.SupportedRefreshRatesHz);
         _refreshRateSelector.SelectionChanged += async (_, hz) =>
         {
@@ -406,38 +438,30 @@ internal sealed class MainForm : Form
             SetFooter(res.Message, !res.Success);
             RefreshHardwareState();
         };
+        hzCard.Body.Controls.Add(_refreshRateSelector);
 
-        var brightRow = new FlowLayoutPanel
-        {
-            Location = new Point(14, 98),
-            Size = new Size(650, 38),
-            BackColor = Color.Transparent,
-            WrapContents = false
-        };
-        var brightTitle = new Label
-        {
-            Text = "Brightness:",
-            ForeColor = Theme.TextSecondary,
-            Width = 96,
-            Padding = new Padding(0, 7, 0, 0)
-        };
+        var brightCard = new SectionCard(
+            "Brightness & Display Sleep",
+            "Adjust internal panel backlight and automatic display power-off timeout.");
+        var dispGrid = CreateTwoColGrid(155);
+
         _brightnessSlider = new TrackBar
         {
             Minimum = 5,
             Maximum = 100,
             Value = initialDisplay.BrightnessPercent ?? 75,
             TickFrequency = 10,
-            Width = 350,
-            Height = 28,
+            Width = 310,
+            Height = 32,
             BackColor = Theme.BgCard
         };
         _brightnessLabel = new Label
         {
             Text = $"{_brightnessSlider.Value}%",
             ForeColor = Theme.AccentCyan,
-            Font = Theme.FontBodyBold,
+            Font = Theme.FontSection,
             AutoSize = true,
-            Padding = new Padding(6, 7, 0, 0)
+            Padding = new Padding(10, 6, 0, 0)
         };
         _brightnessSlider.ValueChanged += (_, _) => _brightnessLabel.Text = $"{_brightnessSlider.Value}%";
         _brightnessSlider.MouseUp += async (_, _) =>
@@ -447,24 +471,9 @@ internal sealed class MainForm : Form
             SetFooter(res.Message, !res.Success);
             RefreshHardwareState();
         };
-        brightRow.Controls.AddRange([brightTitle, _brightnessSlider, _brightnessLabel]);
+        AddGridRow(dispGrid, CreateRowLabel("Screen Brightness"), CreateHorizontalRow(_brightnessSlider, _brightnessLabel));
 
-        var sleepRow = new FlowLayoutPanel
-        {
-            Location = new Point(14, 146),
-            Size = new Size(650, 40),
-            BackColor = Color.Transparent,
-            WrapContents = false
-        };
-        var sleepTitle = new Label
-        {
-            Text = "Screen Sleep:",
-            ForeColor = Theme.TextSecondary,
-            Width = 96,
-            Padding = new Padding(0, 7, 0, 0)
-        };
-        _sleepTimeoutCombo = Theme.CreateDarkComboBox();
-        _sleepTimeoutCombo.Width = 130;
+        _sleepTimeoutCombo = Theme.CreateDarkComboBox(160);
         foreach (var opt in SleepOptions) _sleepTimeoutCombo.Items.Add(opt.Label);
         _sleepTimeoutCombo.SelectedIndex = 4;
         _sleepTimeoutCombo.SelectedIndexChanged += async (_, _) =>
@@ -476,30 +485,25 @@ internal sealed class MainForm : Form
         };
 
         var screenOffBtn = Theme.CreateActionButton("Turn Display Off Now", Theme.AccentAmber);
-        screenOffBtn.Width = 185;
-        screenOffBtn.Height = 30;
-        screenOffBtn.Margin = new Padding(20, 0, 0, 0);
+        screenOffBtn.Margin = new Padding(14, 0, 0, 0);
         screenOffBtn.Click += (_, _) =>
         {
             var res = _orchestrator.TurnOffDisplayNow();
             SetFooter(res.Message, !res.Success);
         };
-        sleepRow.Controls.AddRange([sleepTitle, _sleepTimeoutCombo, screenOffBtn]);
+        AddGridRow(dispGrid, CreateRowLabel("Screen Sleep Timer"), CreateHorizontalRow(_sleepTimeoutCombo, screenOffBtn));
+        brightCard.Body.Controls.Add(dispGrid);
 
-        displayCard.Controls.AddRange([hzLabel, _refreshRateSelector, brightRow, sleepRow]);
-
-        var planCard = new SectionCard("Windows Power Plan", "Paired with Ryzen AI 300 efficiency states for silent 0 dB idle or full load")
-        {
-            Dock = DockStyle.Top,
-            Height = 108
-        };
-        _powerPlanSelector = new SegmentedButtonGroup<WindowsPowerPlan> { Location = new Point(14, 54) };
+        var planCard = new SectionCard(
+            "Windows Power Plan",
+            "Controls Windows CPU scheduling and idle power efficiency.");
+        _powerPlanSelector = new SegmentedButtonGroup<WindowsPowerPlan>();
         _powerPlanSelector.SetOptions(
         [
             new(WindowsPowerPlan.PowerSaver, "Power Saver", Theme.AccentEmerald),
             new(WindowsPowerPlan.Balanced, "Balanced", Theme.AccentCyan),
             new(WindowsPowerPlan.HighPerformance, "High Performance", Theme.AccentRose)
-        ], buttonWidth: 205);
+        ], minButtonWidth: 185, buttonHeight: 42);
         _powerPlanSelector.SelectionChanged += async (_, plan) =>
         {
             if (_suppressEvents) return;
@@ -507,23 +511,23 @@ internal sealed class MainForm : Form
             SetFooter(res.Message, !res.Success);
             RefreshHardwareState();
         };
-        planCard.Controls.Add(_powerPlanSelector);
+        planCard.Body.Controls.Add(_powerPlanSelector);
 
-        _livePage.Controls.Add(planCard);
-        _livePage.Controls.Add(CreateSpacer());
-        _livePage.Controls.Add(displayCard);
-        _livePage.Controls.Add(CreateSpacer());
-        _livePage.Controls.Add(gpuCard);
+        AddTopStack(displayPage, dispHdr, hzCard, brightCard, planCard);
 
-        // --- PAGE 1: KEYBOARD RGB (AERO X16 1-ZONE HID LAMPARRAY) ---
-        _keyboardPage = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.BgWindow, Visible = false };
+        // ==========================================================
+        // PAGE 2: KEYBOARD RGB
+        // ==========================================================
+        var kbPage = CreateScrollPage();
+        Theme.CreatePageHeader(
+            "Keyboard Backlighting",
+            "Native HID LampArray control for the AERO X16 1-zone RGB keyboard (0414:8104, Usage Page 0x59).",
+            out var kbHdr);
 
-        var kbModeCard = new SectionCard("AERO X16 Keyboard Backlight (HID LampArray 0414:8104)", "Safe standard Usage Page 0x59 driver — never touches firmware-hanging vendor channel 0xFF01")
-        {
-            Dock = DockStyle.Top,
-            Height = 140
-        };
-        _kbModeSelector = new SegmentedButtonGroup<KeyboardBacklightMode> { Location = new Point(14, 54) };
+        var kbModeCard = new SectionCard(
+            "Lighting Mode",
+            "GPU Status mode automatically tints the keyboard Emerald (Eco), Cyan (Hybrid), or Coral (Performance).");
+        _kbModeSelector = new SegmentedButtonGroup<KeyboardBacklightMode>();
         _kbModeSelector.SetOptions(
         [
             new(KeyboardBacklightMode.Off, "Off", Theme.TextMuted),
@@ -531,50 +535,48 @@ internal sealed class MainForm : Form
             new(KeyboardBacklightMode.Breathing, "Breathing", Theme.AccentAmber),
             new(KeyboardBacklightMode.ColorCycle, "Rainbow", Theme.AccentRose),
             new(KeyboardBacklightMode.GpuModeIndicator, "GPU Status", Theme.AccentEmerald)
-        ], buttonWidth: 120);
+        ], minButtonWidth: 112, buttonHeight: 40);
         _kbModeSelector.SelectionChanged += (_, _) =>
         {
-            if (_suppressEvents) return;
-            ApplyLiveKeyboardFromUi();
+            if (!_suppressEvents) ApplyLiveKeyboardFromUi();
         };
-
         _kbDeviceStatusLabel = new Label
         {
-            Location = new Point(14, 100),
-            Size = new Size(650, 26),
+            AutoSize = true,
+            MaximumSize = new Size(640, 0),
             Font = Theme.FontMono,
-            ForeColor = Theme.TextSecondary
+            ForeColor = Theme.TextSecondary,
+            Margin = new Padding(0, 10, 0, 0)
         };
-        kbModeCard.Controls.AddRange([_kbModeSelector, _kbDeviceStatusLabel]);
+        kbModeCard.Body.Controls.Add(StackVertical(_kbModeSelector, _kbDeviceStatusLabel));
 
-        var kbColorCard = new SectionCard("Color, Brightness & Idle Timeout", "Brightness is scaled across 8-bit RGB channels; idle timeout wakes automatically on keypress")
-        {
-            Dock = DockStyle.Top,
-            Height = 250
-        };
-
+        var kbColorCard = new SectionCard(
+            "Color & Brightness",
+            "Pick a quick preset or custom RGB color. Brightness scales 8-bit RGB channels smoothly.");
         var swatchFlow = new FlowLayoutPanel
         {
-            Location = new Point(14, 54),
-            Size = new Size(655, 42),
-            BackColor = Color.Transparent
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 14)
         };
+        var swatchTip = new ToolTip();
         foreach (var (name, hex) in QuickSwatches)
         {
             var rgb = RgbColor.FromHex(hex, RgbColor.AeroCyan);
             var sw = new Button
             {
-                Width = 34,
-                Height = 30,
+                Width = 40,
+                Height = 34,
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(rgb.R, rgb.G, rgb.B),
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 6, 4)
+                Margin = new Padding(0, 0, 8, 8)
             };
             sw.FlatAppearance.BorderColor = Theme.Border;
             var capturedHex = hex;
-            var tip = new ToolTip();
-            tip.SetToolTip(sw, $"{name} ({hex})");
+            swatchTip.SetToolTip(sw, $"{name} ({hex})");
             sw.Click += (_, _) =>
             {
                 _liveKbColorHex = capturedHex;
@@ -586,9 +588,8 @@ internal sealed class MainForm : Form
             swatchFlow.Controls.Add(sw);
         }
 
-        var customColorBtn = Theme.CreateActionButton("Custom RGB...", Theme.AccentCyan);
-        customColorBtn.Width = 115;
-        customColorBtn.Height = 30;
+        var customColorRow = CreateHorizontalRow();
+        var customColorBtn = Theme.CreateActionButton("Pick Custom Color...", Theme.AccentCyan);
         customColorBtn.Click += (_, _) =>
         {
             var cur = RgbColor.FromHex(_liveKbColorHex, RgbColor.AeroCyan);
@@ -600,13 +601,12 @@ internal sealed class MainForm : Form
                 ApplyLiveKeyboardFromUi();
             }
         };
-
         _kbSelectedSwatch = new Panel
         {
-            Width = 28,
-            Height = 28,
+            Width = 34,
+            Height = 34,
             BackColor = Theme.AccentCyan,
-            Margin = new Padding(8, 1, 4, 0)
+            Margin = new Padding(6, 1, 8, 0)
         };
         _kbHexLabel = new Label
         {
@@ -614,65 +614,42 @@ internal sealed class MainForm : Form
             ForeColor = Theme.TextPrimary,
             Font = Theme.FontMono,
             AutoSize = true,
-            Padding = new Padding(2, 7, 0, 0)
+            Padding = new Padding(0, 9, 0, 0)
         };
-        swatchFlow.Controls.AddRange([customColorBtn, _kbSelectedSwatch, _kbHexLabel]);
+        customColorRow.Controls.AddRange([customColorBtn, _kbSelectedSwatch, _kbHexLabel]);
 
-        var kbBrightRow = new FlowLayoutPanel
-        {
-            Location = new Point(14, 108),
-            Size = new Size(650, 38),
-            BackColor = Color.Transparent,
-            WrapContents = false
-        };
-        var kbBrightTitle = new Label
-        {
-            Text = "KB Brightness:",
-            ForeColor = Theme.TextSecondary,
-            Width = 108,
-            Padding = new Padding(0, 7, 0, 0)
-        };
+        var kbBrightGrid = CreateTwoColGrid(155);
         _kbBrightSlider = new TrackBar
         {
             Minimum = 0,
             Maximum = 100,
             Value = 80,
             TickFrequency = 10,
-            Width = 340,
-            Height = 28,
+            Width = 310,
+            Height = 32,
             BackColor = Theme.BgCard
         };
         _kbBrightLabel = new Label
         {
             Text = "80%",
             ForeColor = Theme.AccentCyan,
-            Font = Theme.FontBodyBold,
+            Font = Theme.FontSection,
             AutoSize = true,
-            Padding = new Padding(6, 7, 0, 0)
+            Padding = new Padding(10, 6, 0, 0)
         };
         _kbBrightSlider.ValueChanged += (_, _) => _kbBrightLabel.Text = $"{_kbBrightSlider.Value}%";
         _kbBrightSlider.MouseUp += (_, _) =>
         {
             if (!_suppressEvents) ApplyLiveKeyboardFromUi();
         };
-        kbBrightRow.Controls.AddRange([kbBrightTitle, _kbBrightSlider, _kbBrightLabel]);
+        AddGridRow(kbBrightGrid, CreateRowLabel("KB Brightness"), CreateHorizontalRow(_kbBrightSlider, _kbBrightLabel));
+        kbColorCard.Body.Controls.Add(StackVertical(swatchFlow, customColorRow, kbBrightGrid));
 
-        var kbTimeoutRow = new FlowLayoutPanel
-        {
-            Location = new Point(14, 156),
-            Size = new Size(650, 38),
-            BackColor = Color.Transparent,
-            WrapContents = false
-        };
-        var kbTimeoutTitle = new Label
-        {
-            Text = "Idle Timeout:",
-            ForeColor = Theme.TextSecondary,
-            Width = 108,
-            Padding = new Padding(0, 7, 0, 0)
-        };
-        _kbTimeoutCombo = Theme.CreateDarkComboBox();
-        _kbTimeoutCombo.Width = 135;
+        var kbTimeoutCard = new SectionCard(
+            "Idle Auto-Off & Wake Restore",
+            "Automatically shuts off keyboard LEDs after inactivity and wakes immediately on input.");
+        var kbTimeoutGrid = CreateTwoColGrid(155);
+        _kbTimeoutCombo = Theme.CreateDarkComboBox(160);
         foreach (var preset in ProfileEditorPanel.KeyboardTimeoutPresets)
             _kbTimeoutCombo.Items.Add(preset.Label);
         _kbTimeoutCombo.SelectedIndex = 2;
@@ -681,20 +658,18 @@ internal sealed class MainForm : Form
             if (!_suppressEvents) ApplyLiveKeyboardFromUi();
         };
 
-        var kbToggleBtn = Theme.CreateActionButton("Toggle On / Off (Ctrl+Alt+K)", Theme.AccentAmber);
-        kbToggleBtn.Width = 220;
-        kbToggleBtn.Height = 30;
-        kbToggleBtn.Margin = new Padding(18, 0, 0, 0);
+        var kbToggleBtn = Theme.CreateActionButton("Toggle On / Off  (Ctrl+Alt+K)", Theme.AccentAmber);
+        kbToggleBtn.Margin = new Padding(14, 0, 0, 0);
         kbToggleBtn.Click += (_, _) =>
         {
             var res = _orchestrator.KeyboardEngine?.ToggleOnOff();
             if (res is not null) SetFooter(res.Message, !res.Success);
             RefreshHardwareState();
         };
-        kbTimeoutRow.Controls.AddRange([kbTimeoutTitle, _kbTimeoutCombo, kbToggleBtn]);
+        AddGridRow(kbTimeoutGrid, CreateRowLabel("Idle Timeout"), CreateHorizontalRow(_kbTimeoutCombo, kbToggleBtn));
 
-        _kbWatchdogCheck = Theme.CreateDarkCheckBox("Restore backlight on sleep wake & run 10s watchdog (prevents EC cold-boot dark keyboard)");
-        _kbWatchdogCheck.Location = new Point(16, 206);
+        _kbWatchdogCheck = Theme.CreateDarkCheckBox("Restore keyboard color after sleep wake & run 10s watchdog");
+        _kbWatchdogCheck.Margin = new Padding(0, 10, 0, 0);
         _kbWatchdogCheck.CheckedChanged += (_, _) =>
         {
             if (_suppressEvents) return;
@@ -702,145 +677,130 @@ internal sealed class MainForm : Form
             updated.ReapplyKeyboardOnWakeAndWatchdog = _kbWatchdogCheck.Checked;
             _orchestrator.UpdateSettings(updated);
         };
+        kbTimeoutCard.Body.Controls.Add(StackVertical(kbTimeoutGrid, _kbWatchdogCheck));
 
-        kbColorCard.Controls.AddRange([swatchFlow, kbBrightRow, kbTimeoutRow, _kbWatchdogCheck]);
+        AddTopStack(kbPage, kbHdr, kbModeCard, kbColorCard, kbTimeoutCard);
 
-        _keyboardPage.Controls.Add(kbColorCard);
-        _keyboardPage.Controls.Add(CreateSpacer());
-        _keyboardPage.Controls.Add(kbModeCard);
+        // ==========================================================
+        // PAGE 3: ON / OFF POWER PROFILES
+        // ==========================================================
+        var profilesPage = CreateScrollPage();
+        Theme.CreatePageHeader(
+            "On-Power & Off-Power Profiles",
+            "Configure what VoltDeck automatically applies when plugged into AC vs. running on battery.",
+            out var profHdr);
 
-        // --- PAGE 2: ON / OFF POWER PROFILES ---
-        _profilesPage = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.BgWindow, Visible = false };
-
-        var profileCard = new SectionCard("Power State Profiles (Plugged In vs On Battery)", "Configure automatic GPU, display, keyboard color/timeout, and power plan behavior")
-        {
-            Dock = DockStyle.Top,
-            Height = 380
-        };
-
-        var switcherBar = new FlowLayoutPanel
-        {
-            Location = new Point(14, 50),
-            Size = new Size(650, 36),
-            BackColor = Color.Transparent
-        };
-        _editAcBtn = Theme.CreateActionButton("On Power (Plugged In / AC)", Theme.AccentCyan);
-        _editAcBtn.Width = 230;
-        _editDcBtn = Theme.CreateActionButton("Off Power (On Battery / DC)", Theme.AccentEmerald);
-        _editDcBtn.Width = 230;
+        var switcherCard = new SectionCard(
+            "Edit Power State Profile",
+            "Every setting is opt-in so VoltDeck never overrides controls you prefer to manage manually.");
+        var switchRow = CreateHorizontalRow();
+        _editAcBtn = Theme.CreateActionButton("On Power  (Plugged In / AC)", Theme.AccentCyan, height: 40);
+        _editDcBtn = Theme.CreateActionButton("Off Power  (On Battery / DC)", Theme.AccentEmerald, height: 40);
         _editAcBtn.Click += (_, _) => SelectProfileEditor(isAc: true);
         _editDcBtn.Click += (_, _) => SelectProfileEditor(isAc: false);
-        switcherBar.Controls.AddRange([_editAcBtn, _editDcBtn]);
+        switchRow.Controls.AddRange([_editAcBtn, _editDcBtn]);
+        switchRow.Margin = new Padding(0, 0, 0, 14);
 
-        var editorHost = new Panel
-        {
-            Location = new Point(12, 88),
-            Size = new Size(660, 282),
-            BackColor = Theme.BgCard
-        };
         _acEditor = new ProfileEditorPanel(initialDisplay.SupportedRefreshRatesHz);
         _dcEditor = new ProfileEditorPanel(initialDisplay.SupportedRefreshRatesHz) { Visible = false };
         _acEditor.ApplyNowClicked += async (_, _) =>
         {
             SaveSettingsFromUi(quiet: true);
-            var res = await _orchestrator.ApplyProfileAsync(_orchestrator.Settings.PluggedInProfile, PowerSource.PluggedIn, "Manual AC test", clearManualOverride: true);
+            var res = await _orchestrator.ApplyProfileAsync(_orchestrator.Settings.PluggedInProfile, PowerSource.PluggedIn, "Manual AC apply", clearManualOverride: true);
             SetFooter(res.Succeeded ? "Applied On-Power (AC) profile." : string.Join("; ", res.Errors), !res.Succeeded);
             RefreshHardwareState();
         };
         _dcEditor.ApplyNowClicked += async (_, _) =>
         {
             SaveSettingsFromUi(quiet: true);
-            var res = await _orchestrator.ApplyProfileAsync(_orchestrator.Settings.OnBatteryProfile, PowerSource.OnBattery, "Manual Battery test", clearManualOverride: true);
+            var res = await _orchestrator.ApplyProfileAsync(_orchestrator.Settings.OnBatteryProfile, PowerSource.OnBattery, "Manual Battery apply", clearManualOverride: true);
             SetFooter(res.Succeeded ? "Applied Off-Power (Battery) profile." : string.Join("; ", res.Errors), !res.Succeeded);
             RefreshHardwareState();
         };
-        editorHost.Controls.AddRange([_acEditor, _dcEditor]);
-        profileCard.Controls.AddRange([switcherBar, editorHost]);
 
-        var autoCard = new SectionCard("Automation & Guardrails", "Explicit rules — VoltDeck never silently reverts your choices")
+        var editorWrap = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 200
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent
         };
+        editorWrap.Controls.Add(_dcEditor);
+        editorWrap.Controls.Add(_acEditor);
+        switcherCard.Body.Controls.Add(StackVertical(switchRow, editorWrap));
 
+        var autoCard = new SectionCard(
+            "Automation & Guardrails",
+            "Transparent switching rules — manual changes are respected until the next power transition.");
         _autoSwitchCheck = Theme.CreateDarkCheckBox("Automatically switch profiles when plugging or unplugging power");
-        _autoSwitchCheck.Location = new Point(16, 52);
-
-        _respectOverrideCheck = Theme.CreateDarkCheckBox("Respect manual Live Control overrides until next AC/Battery transition");
-        _respectOverrideCheck.Location = new Point(16, 78);
-
-        _lowBatteryGuardCheck = Theme.CreateDarkCheckBox("Low Battery Guard: force Eco (dGPU Off) + 60 Hz + KB Off when battery <=");
-        _lowBatteryGuardCheck.Location = new Point(16, 106);
-
+        _respectOverrideCheck = Theme.CreateDarkCheckBox("Respect manual Live Control overrides until next AC/Battery change");
+        _lowBatteryGuardCheck = Theme.CreateDarkCheckBox("Low Battery Guard: force Eco (dGPU Off) + 60 Hz + KB Off below:");
         _lowBatteryNumeric = new NumericUpDown
         {
             Minimum = 5,
             Maximum = 50,
             Value = 20,
-            Width = 56,
-            Location = new Point(485, 103),
+            Width = 64,
             BackColor = Theme.BgControl,
             ForeColor = Theme.TextPrimary,
-            Font = Theme.FontBody
+            Font = Theme.FontBody,
+            Margin = new Padding(6, 2, 4, 0)
         };
-        var pctLbl = new Label
-        {
-            Text = "%",
-            Location = new Point(545, 106),
-            AutoSize = true,
-            ForeColor = Theme.TextSecondary
-        };
-
+        var lowBattRow = CreateHorizontalRow(_lowBatteryGuardCheck, _lowBatteryNumeric, CreateInlineUnit("%"));
         _startWithWindowsCheck = Theme.CreateDarkCheckBox("Start VoltDeck silently with Windows (elevated Task Scheduler)");
-        _startWithWindowsCheck.Location = new Point(16, 132);
+        _minimizeToTrayCheck = Theme.CreateDarkCheckBox("Minimize to system tray when closing the window");
 
-        _minimizeToTrayCheck = Theme.CreateDarkCheckBox("Minimize to system tray when closing window");
-        _minimizeToTrayCheck.Location = new Point(16, 158);
-
-        var saveBtn = Theme.CreateActionButton("Save Profiles & Settings", Theme.AccentEmerald);
-        saveBtn.Width = 200;
-        saveBtn.Location = new Point(465, 154);
+        var saveBtn = Theme.CreateActionButton("Save All Profiles & Settings", Theme.AccentEmerald, height: 40);
+        saveBtn.Margin = new Padding(0, 12, 0, 0);
         saveBtn.Click += (_, _) => SaveSettingsFromUi(quiet: false);
 
-        autoCard.Controls.AddRange([
-            _autoSwitchCheck, _respectOverrideCheck, _lowBatteryGuardCheck,
-            _lowBatteryNumeric, pctLbl, _startWithWindowsCheck, _minimizeToTrayCheck, saveBtn
-        ]);
+        autoCard.Body.Controls.Add(StackVertical(
+            _autoSwitchCheck,
+            _respectOverrideCheck,
+            lowBattRow,
+            _startWithWindowsCheck,
+            _minimizeToTrayCheck,
+            saveBtn));
 
-        _profilesPage.Controls.Add(autoCard);
-        _profilesPage.Controls.Add(CreateSpacer());
-        _profilesPage.Controls.Add(profileCard);
+        AddTopStack(profilesPage, profHdr, switcherCard, autoCard);
 
-        // --- PAGE 3: AERO X16 EXTRAS (G-HELPER INSPIRED) ---
-        _extrasPage = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.BgWindow, Visible = false };
-
-        var svcCard = new SectionCard("GiMATE / Gigabyte Background Services (G-Helper Style)", "Stop competing Gigabyte services so GiMATE stops eating RAM and fighting over dGPU & keyboard RGB")
+        // ==========================================================
+        // PAGE 4: SAFE TUNING
+        // ==========================================================
+        _tuningPage = new SafeTuningPanel(_orchestrator, _preCheckReport) { Visible = false };
+        _tuningPage.OpenPreCheckRequested += (_, _) => OpenHardwarePreCheckDialog();
+        _tuningPage.StatusReported += (_, info) =>
         {
-            Dock = DockStyle.Top,
-            Height = 255
+            SetFooter(info.Message, info.IsError);
+            RefreshHardwareState();
         };
 
+        // ==========================================================
+        // PAGE 5: AERO X16 TOOLS
+        // ==========================================================
+        var toolsPage = CreateScrollPage();
+        Theme.CreatePageHeader(
+            "AERO X16 Tools & Services",
+            "Stop competing GiMATE/GCC services, re-verify your hardware, and manage Windows conflicts.",
+            out var toolsHdr);
+
+        var svcCard = new SectionCard(
+            "GiMATE / Gigabyte Background Services",
+            "Stopping competing services frees RAM and prevents GiMATE from fighting over dGPU state & RGB.");
         _servicesBox = new TextBox
         {
-            Location = new Point(14, 54),
-            Size = new Size(655, 140),
+            Dock = DockStyle.Top,
+            Height = 148,
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
             BackColor = Theme.BgWindow,
             ForeColor = Theme.TextPrimary,
             Font = Theme.FontMono,
-            BorderStyle = BorderStyle.FixedSingle
-        };
-
-        var svcBtnRow = new FlowLayoutPanel
-        {
-            Location = new Point(14, 204),
-            Size = new Size(655, 38),
-            BackColor = Color.Transparent
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 0, 0, 12)
         };
         var stopSvcBtn = Theme.CreateActionButton("Stop & Disable GiMATE Services", Theme.AccentRose);
-        stopSvcBtn.Width = 230;
         stopSvcBtn.Click += (_, _) =>
         {
             if (_simBackend is not null)
@@ -853,9 +813,7 @@ internal sealed class MainForm : Form
             SetFooter(res.Message, !res.Success);
             RefreshGigabyteServices();
         };
-
         var startSvcBtn = Theme.CreateActionButton("Re-Enable Services", Theme.AccentEmerald);
-        startSvcBtn.Width = 155;
         startSvcBtn.Click += (_, _) =>
         {
             if (_simBackend is not null)
@@ -868,88 +826,64 @@ internal sealed class MainForm : Form
             SetFooter(res.Message, !res.Success);
             RefreshGigabyteServices();
         };
-
         var refreshSvcBtn = Theme.CreateActionButton("Scan Services");
-        refreshSvcBtn.Width = 120;
         refreshSvcBtn.Click += (_, _) => RefreshGigabyteServices();
 
-        svcBtnRow.Controls.AddRange([stopSvcBtn, startSvcBtn, refreshSvcBtn]);
-        svcCard.Controls.AddRange([_servicesBox, svcBtnRow]);
+        svcCard.Body.Controls.Add(StackVertical(_servicesBox, CreateHorizontalRow(stopSvcBtn, startSvcBtn, refreshSvcBtn)));
 
-        var aeroInfoCard = new SectionCard("AERO X16 Setup, Hotkeys & Credits", "Recommended one-time Windows tweaks and open-source acknowledgments")
+        var setupCard = new SectionCard(
+            "Platform Check, Hotkeys & Credits",
+            $"Detected machine: {mfr} {model} ({preCheckReport.CpuName})");
+        var tipsLbl = new Label
         {
-            Dock = DockStyle.Top,
-            Height = 235
-        };
-
-        _modelSummaryLabel = new Label
-        {
-            Location = new Point(14, 52),
-            Size = new Size(655, 92),
+            AutoSize = true,
+            MaximumSize = new Size(640, 0),
             Font = Theme.FontBody,
             ForeColor = Theme.TextSecondary,
+            Margin = new Padding(0, 0, 0, 12),
             Text =
-                $"Detected Machine: {mfr} {model}\n" +
-                "• Global Hotkeys: Ctrl+Alt+K (Toggle Keyboard Backlight) | Ctrl+Alt+Up / Down (KB Brightness +/-20%)\n" +
-                "• Conflict Tip: Turn OFF Windows Dynamic Lighting so Windows doesn't overwrite VoltDeck's LampArray color.\n" +
-                "• AERO X16 Target Envelope: Ryzen AI 300 APU + RTX 5050/5060/5070 (85W max TGP) + 165Hz 1600p IPS + 76 Wh battery."
+                "• Global Hotkeys:  Ctrl + Alt + K  (Toggle Keyboard Backlight)  |  Ctrl + Alt + Up / Down  (Brightness ±20%)\n" +
+                "• Conflict Tip:  Turn OFF Windows Dynamic Lighting so Windows doesn't overwrite VoltDeck's RGB color.\n" +
+                "• AERO X16 Target Envelope:  Ryzen AI 300 APU  •  RTX 50-Series (35–85 W TGP)  •  165 Hz 1600p IPS  •  76 Wh."
         };
-
-        var dynLightBtn = Theme.CreateActionButton("Open Windows Dynamic Lighting Settings", Theme.AccentCyan);
-        dynLightBtn.Width = 290;
-        dynLightBtn.Location = new Point(14, 152);
+        var dynLightBtn = Theme.CreateActionButton("Windows Dynamic Lighting Settings", Theme.AccentCyan);
         dynLightBtn.Click += (_, _) => GigabyteServiceManager.OpenWindowsDynamicLightingSettings();
-
         var rerunPreCheckBtn = Theme.CreateActionButton("Re-Run Hardware Pre-Check", Theme.AccentEmerald);
-        rerunPreCheckBtn.Width = 220;
-        rerunPreCheckBtn.Location = new Point(316, 152);
         rerunPreCheckBtn.Click += (_, _) => OpenHardwarePreCheckDialog();
 
-        var gHelperCreditLink = new LinkLabel
+        var gHelperLink = new LinkLabel
         {
-            Text = "Inspired by G-Helper by @seerge (github.com/seerge/g-helper)",
-            Location = new Point(14, 198),
+            Text = "Inspired by G-Helper by @seerge — github.com/seerge/g-helper",
             AutoSize = true,
             Font = Theme.FontSmall,
             LinkColor = Theme.AccentCyan,
             ActiveLinkColor = Theme.AccentEmerald,
-            VisitedLinkColor = Theme.AccentCyan
+            VisitedLinkColor = Theme.AccentCyan,
+            Margin = new Padding(0, 12, 0, 0)
         };
-        gHelperCreditLink.LinkClicked += (_, _) =>
+        gHelperLink.LinkClicked += (_, _) =>
         {
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/seerge/g-helper")
-                {
-                    UseShellExecute = true
-                });
-            }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/seerge/g-helper") { UseShellExecute = true }); }
             catch { }
         };
 
-        aeroInfoCard.Controls.AddRange([_modelSummaryLabel, dynLightBtn, rerunPreCheckBtn, gHelperCreditLink]);
+        setupCard.Body.Controls.Add(StackVertical(tipsLbl, CreateHorizontalRow(rerunPreCheckBtn, dynLightBtn), gHelperLink));
 
-        _extrasPage.Controls.Add(aeroInfoCard);
-        _extrasPage.Controls.Add(CreateSpacer());
-        _extrasPage.Controls.Add(svcCard);
+        AddTopStack(toolsPage, toolsHdr, svcCard, setupCard);
 
-        // --- PAGE 2: SAFE CPU / GPU TUNING ---
-        _tuningPage = new SafeTuningPanel(_orchestrator, _preCheckReport) { Visible = false };
-        _tuningPage.OpenPreCheckRequested += (_, _) => OpenHardwarePreCheckDialog();
-        _tuningPage.StatusReported += (_, info) =>
-        {
-            SetFooter(info.Message, info.IsError);
-            RefreshHardwareState();
-        };
+        // ==========================================================
+        // PAGE 6: ACTIVITY LOG
+        // ==========================================================
+        var logPage = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgWindow, Visible = false };
+        Theme.CreatePageHeader(
+            "Activity Log",
+            "Transparent record of every GPU, display, keyboard, and tuning action executed by VoltDeck.",
+            out var logHdr);
 
-        // --- PAGE 5: ACTIVITY LOG ---
-        _logPage = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgWindow, Visible = false };
-        var logToolbar = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            Height = 40,
-            BackColor = Theme.BgWindow
-        };
+        var logToolbar = CreateHorizontalRow();
+        logToolbar.Dock = DockStyle.Top;
+        logToolbar.Margin = new Padding(0, 0, 0, 12);
+
         _logBox = new RichTextBox
         {
             Dock = DockStyle.Fill,
@@ -961,34 +895,21 @@ internal sealed class MainForm : Form
         };
 
         var refreshBtn = Theme.CreateActionButton("Refresh Telemetry", Theme.AccentCyan);
-        refreshBtn.Width = 145;
         refreshBtn.Click += (_, _) => RefreshHardwareState();
         var clearLogBtn = Theme.CreateActionButton("Clear View");
-        clearLogBtn.Width = 105;
         clearLogBtn.Click += (_, _) => _logBox.Clear();
         logToolbar.Controls.AddRange([refreshBtn, clearLogBtn]);
 
-        _logPage.Controls.Add(_logBox);
-        _logPage.Controls.Add(logToolbar);
+        logPage.Controls.Add(_logBox);
+        logPage.Controls.Add(logToolbar);
+        logPage.Controls.Add(logHdr);
 
-        contentHost.Controls.AddRange([_livePage, _keyboardPage, _tuningPage, _profilesPage, _extrasPage, _logPage]);
-
-        // === STATUS FOOTER ===
-        _statusFooter = new Label
-        {
-            Dock = DockStyle.Bottom,
-            Height = 28,
-            BackColor = Theme.BgCard,
-            ForeColor = Theme.TextSecondary,
-            Font = Theme.FontSmall,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(14, 0, 14, 0),
-            Text = "Ready."
-        };
+        _pages = [gpuPage, displayPage, kbPage, profilesPage, _tuningPage, toolsPage, logPage];
+        foreach (var page in _pages) contentHost.Controls.Add(page);
 
         Controls.Add(contentHost);
-        Controls.Add(navBar);
-        Controls.Add(header);
+        Controls.Add(divider);
+        Controls.Add(sidebar);
         Controls.Add(_statusFooter);
 
         _orchestrator.ActionLogged += (_, entry) => RunOnUi(() => AppendLog(entry));
@@ -996,6 +917,7 @@ internal sealed class MainForm : Form
 
         LoadSettingsIntoUi();
         SelectProfileEditor(isAc: true);
+        ShowPage(0);
         foreach (var entry in _orchestrator.GetLogs())
             AppendLog(entry);
 
@@ -1054,40 +976,41 @@ internal sealed class MainForm : Form
             var gpuMode = _gpuController.GetCurrentGpuMode();
             var display = _displayController.GetPrimaryDisplayInfo();
 
+            // Sidebar live status summary
             var powerText = power.PowerSource switch
             {
-                PowerSource.PluggedIn => power.HasBattery ? $"AC ({power.BatteryPercent}%)" : "AC Plugged In",
+                PowerSource.PluggedIn => power.HasBattery ? $"●  AC Plugged In ({power.BatteryPercent}%)" : "●  AC Plugged In",
                 PowerSource.OnBattery => power.BatteryLifeRemainingMinutes.HasValue
-                    ? $"Battery {power.BatteryPercent}% (~{power.BatteryLifeRemainingMinutes / 60}h {power.BatteryLifeRemainingMinutes % 60}m)"
-                    : $"Battery {power.BatteryPercent}%",
-                _ => "Power: Unknown"
+                    ? $"●  Battery {power.BatteryPercent}% (~{power.BatteryLifeRemainingMinutes / 60}h {power.BatteryLifeRemainingMinutes % 60}m)"
+                    : $"●  Battery {power.BatteryPercent}%",
+                _ => "●  Power: Unknown"
             };
-            _powerBadge.Text = powerText;
-            _powerBadge.ForeColor = power.PowerSource == PowerSource.OnBattery ? Theme.AccentAmber : Theme.AccentCyan;
+            _sidePowerLabel.Text = powerText;
+            _sidePowerLabel.ForeColor = power.PowerSource == PowerSource.OnBattery ? Theme.AccentAmber : Theme.AccentCyan;
 
             var dgpu = adapters.FirstOrDefault(a => a.Role == GpuRole.Discrete);
             if (dgpu is null)
             {
-                _gpuBadge.Text = "GPU: Integrated Only";
-                _gpuBadge.ForeColor = Theme.TextSecondary;
+                _sideGpuLabel.Text = "●  GPU: Integrated Only";
+                _sideGpuLabel.ForeColor = Theme.TextSecondary;
             }
             else if (!dgpu.IsEnabled)
             {
-                _gpuBadge.Text = "dGPU: OFF (Eco ~0W)";
-                _gpuBadge.ForeColor = Theme.AccentEmerald;
+                _sideGpuLabel.Text = "●  dGPU: OFF  (Eco ~0 W)";
+                _sideGpuLabel.ForeColor = Theme.AccentEmerald;
             }
             else
             {
                 var metrics = new List<string>();
                 if (dgpu.TemperatureC.HasValue) metrics.Add($"{dgpu.TemperatureC:0}°C");
                 if (dgpu.PowerDrawWatts.HasValue) metrics.Add($"{dgpu.PowerDrawWatts:0.0}W");
-                var metricStr = metrics.Count > 0 ? $" ({string.Join("/", metrics)})" : string.Empty;
-                _gpuBadge.Text = $"dGPU: ON{metricStr}";
-                _gpuBadge.ForeColor = gpuMode == GpuMode.Performance ? Theme.AccentRose : Theme.AccentCyan;
+                var metricStr = metrics.Count > 0 ? $"  ({string.Join(" / ", metrics)})" : string.Empty;
+                _sideGpuLabel.Text = $"●  dGPU: ON{metricStr}";
+                _sideGpuLabel.ForeColor = gpuMode == GpuMode.Performance ? Theme.AccentRose : Theme.AccentCyan;
             }
 
-            var brightStr = display.BrightnessPercent.HasValue ? $" | {display.BrightnessPercent}%" : string.Empty;
-            _displayBadge.Text = $"{display.CurrentRefreshRateHz} Hz{brightStr}";
+            var brightStr = display.BrightnessPercent.HasValue ? $"  •  {display.BrightnessPercent}%" : string.Empty;
+            _sideDisplayLabel.Text = $"●  Display: {display.CurrentRefreshRateHz} Hz{brightStr}";
 
             if (_orchestrator.KeyboardEngine is not null)
             {
@@ -1096,19 +1019,19 @@ internal sealed class MainForm : Form
 
                 if (kbStatus.IsTimedOut)
                 {
-                    _kbBadge.Text = "KB: Idle Off";
-                    _kbBadge.ForeColor = Theme.TextSecondary;
+                    _sideKbLabel.Text = "●  Keyboard: Idle Off";
+                    _sideKbLabel.ForeColor = Theme.TextSecondary;
                 }
                 else if (kbStatus.IsManuallyOff || kbCfg.Mode == KeyboardBacklightMode.Off)
                 {
-                    _kbBadge.Text = "KB: Off";
-                    _kbBadge.ForeColor = Theme.TextMuted;
+                    _sideKbLabel.Text = "●  Keyboard: Off";
+                    _sideKbLabel.ForeColor = Theme.TextMuted;
                 }
                 else
                 {
-                    _kbBadge.Text = $"KB: {kbCfg.Mode} ({kbCfg.BrightnessPercent}%)";
+                    _sideKbLabel.Text = $"●  KB: {kbCfg.Mode} ({kbCfg.BrightnessPercent}%)";
                     var c = kbStatus.EffectiveColor;
-                    _kbBadge.ForeColor = (c.R + c.G + c.B > 60) ? Color.FromArgb(c.R, c.G, c.B) : Theme.AccentCyan;
+                    _sideKbLabel.ForeColor = (c.R + c.G + c.B > 60) ? Color.FromArgb(c.R, c.G, c.B) : Theme.AccentCyan;
                 }
 
                 _kbModeSelector.SetSelected(kbCfg.Mode, raiseEvent: false);
@@ -1119,24 +1042,25 @@ internal sealed class MainForm : Form
                 SelectLiveKbTimeout(kbCfg.IdleTimeoutSeconds);
 
                 var stateTag = kbStatus.IsTimedOut ? "TIMED OUT (waiting for input)" : (kbStatus.IsDeviceConnected ? "CONNECTED" : "NOT DETECTED");
-                _kbDeviceStatusLabel.Text = $"Device: {kbStatus.DeviceName} | Status: {stateTag}";
+                _kbDeviceStatusLabel.Text = $"Device: {kbStatus.DeviceName}  |  Status: {stateTag}";
                 _kbDeviceStatusLabel.ForeColor = kbStatus.IsDeviceConnected ? Theme.AccentEmerald : Theme.AccentAmber;
             }
 
             _overrideBadge.Visible = _orchestrator.IsManualOverrideActive;
 
+            // GPU page
             _gpuModeSelector.SetSelected(gpuMode, raiseEvent: false);
             var safety = GpuSafetyPolicy.EvaluateDisableDiscreteGpu(adapters);
             _gpuSafetyLabel.Text = safety.CanDisable
-                ? $"Safety Check OK: {safety.Reason}"
-                : $"Safety Notice: {safety.Reason}";
+                ? $"Safety Check OK — {safety.Reason}"
+                : $"Safety Notice — {safety.Reason}";
             _gpuSafetyLabel.ForeColor = safety.CanDisable ? Theme.AccentEmerald : Theme.AccentAmber;
 
             _gpuAdaptersLabel.Text = adapters.Count == 0
                 ? "No display adapters detected."
                 : string.Join(Environment.NewLine, adapters.Select(a =>
-                    $"[{a.Role,-10}] {(a.IsEnabled ? "ACTIVE  " : "DISABLED")} | {a.Name}" +
-                    (a.CurrentPowerLimitWatts.HasValue ? $" ({a.CurrentPowerLimitWatts}W cap)" : string.Empty)));
+                    $"[{a.Role,-10}]  {(a.IsEnabled ? "ACTIVE  " : "DISABLED")}  |  {a.Name}" +
+                    (a.CurrentPowerLimitWatts.HasValue ? $"  ({a.CurrentPowerLimitWatts} W cap)" : string.Empty)));
 
             bool plSupported = dgpu is { IsEnabled: true, SupportsPowerLimit: true };
             _gpuPlSlider.Enabled = plSupported;
@@ -1156,6 +1080,7 @@ internal sealed class MainForm : Form
                 _gpuPlLabel.Text = dgpu is { IsEnabled: false } ? "dGPU Off" : "N/A";
             }
 
+            // Display page
             _refreshRateSelector.SetSelected(display.CurrentRefreshRateHz, raiseEvent: false);
             _brightnessSlider.Enabled = display.SupportsBrightnessControl;
             if (display.BrightnessPercent.HasValue)
@@ -1224,11 +1149,10 @@ internal sealed class MainForm : Form
         if (_simBackend is not null)
         {
             _servicesBox.Text =
-                "[Simulation Mode] Example Gigabyte / GiMATE services detected on an AERO X16:\r\n" +
+                "[Simulation Mode] Example Gigabyte / GiMATE services on an AERO X16:\r\n" +
                 "  • GigabytePowerGearService   | State: Running  | Start: Auto\r\n" +
                 "  • GigabyteGProcService       | State: Running  | Start: Auto\r\n" +
-                "  • GiMATE_AudioCapture        | State: Running  | Start: Auto\r\n" +
-                "Click 'Stop & Disable GiMATE Services' on a real AERO X16 to halt them cleanly.";
+                "  • GiMATE_AudioCapture        | State: Running  | Start: Auto";
             return;
         }
 
@@ -1240,7 +1164,7 @@ internal sealed class MainForm : Form
         }
 
         _servicesBox.Text = string.Join(Environment.NewLine, svcs.Select(s =>
-            $"• {s.ServiceName,-30} | {s.Status,-9} | Start: {s.StartType,-8} | {s.DisplayName}"));
+            $"• {s.ServiceName,-28} | {s.Status,-9} | Start: {s.StartType,-8} | {s.DisplayName}"));
     }
 
     private void RegisterGlobalHotkeys()
@@ -1308,19 +1232,11 @@ internal sealed class MainForm : Form
 
     private void ShowPage(int index)
     {
-        _livePage.Visible = index == 0;
-        _keyboardPage.Visible = index == 1;
-        _tuningPage.Visible = index == 2;
-        _profilesPage.Visible = index == 3;
-        _extrasPage.Visible = index == 4;
-        _logPage.Visible = index == 5;
-
-        StyleNavButton(_tabLiveBtn, index == 0);
-        StyleNavButton(_tabKeyboardBtn, index == 1);
-        StyleNavButton(_tabTuningBtn, index == 2);
-        StyleNavButton(_tabProfilesBtn, index == 3);
-        StyleNavButton(_tabExtrasBtn, index == 4);
-        StyleNavButton(_tabLogBtn, index == 5);
+        for (int i = 0; i < _pages.Length; i++)
+        {
+            _pages[i].Visible = i == index;
+            StyleSidebarButton(_navButtons[i], i == index);
+        }
     }
 
     private void OpenHardwarePreCheckDialog()
@@ -1362,10 +1278,10 @@ internal sealed class MainForm : Form
         _acEditor.Visible = isAc;
         _dcEditor.Visible = !isAc;
 
-        _editAcBtn.BackColor = isAc ? Color.FromArgb(40, Theme.AccentCyan) : Theme.BgControl;
+        _editAcBtn.BackColor = isAc ? Color.FromArgb(46, Theme.AccentCyan) : Theme.BgControl;
         _editAcBtn.FlatAppearance.BorderSize = isAc ? 2 : 1;
 
-        _editDcBtn.BackColor = !isAc ? Color.FromArgb(40, Theme.AccentEmerald) : Theme.BgControl;
+        _editDcBtn.BackColor = !isAc ? Color.FromArgb(46, Theme.AccentEmerald) : Theme.BgControl;
         _editDcBtn.FlatAppearance.BorderSize = !isAc ? 2 : 1;
     }
 
@@ -1376,7 +1292,7 @@ internal sealed class MainForm : Form
             r,
             $"{r} Hz",
             r <= 60 ? Theme.AccentEmerald : Theme.AccentCyan));
-        _refreshRateSelector.SetOptions(options, buttonWidth: 96);
+        _refreshRateSelector.SetOptions(options, minButtonWidth: 118, buttonHeight: 42);
     }
 
     private void SelectSleepOption(int minutes)
@@ -1425,43 +1341,169 @@ internal sealed class MainForm : Form
         }
     }
 
-    private static Label CreateTelemetryBadge(string text, Color color) => new()
+    // === LAYOUT HELPERS ===
+    private static Panel CreateScrollPage() => new()
+    {
+        Dock = DockStyle.Fill,
+        AutoScroll = true,
+        BackColor = Theme.BgWindow,
+        Visible = false,
+        Padding = new Padding(0, 0, 10, 12)
+    };
+
+    private static void AddTopStack(Control container, params Control[] orderedTopToBottom)
+    {
+        // WinForms DockStyle.Top stacks last-added at the top, so add in reverse order
+        for (int i = orderedTopToBottom.Length - 1; i >= 0; i--)
+        {
+            var ctrl = orderedTopToBottom[i];
+            ctrl.Dock = DockStyle.Top;
+            container.Controls.Add(ctrl);
+            if (i > 0)
+            {
+                container.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 14, BackColor = Color.Transparent });
+            }
+        }
+    }
+
+    private static TableLayoutPanel StackVertical(params Control[] items)
+    {
+        var stack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        for (int i = 0; i < items.Length; i++)
+        {
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            if (items[i].Margin.Bottom == 0 && i < items.Length - 1)
+            {
+                items[i].Margin = new Padding(items[i].Margin.Left, items[i].Margin.Top, items[i].Margin.Right, 8);
+            }
+            stack.Controls.Add(items[i], 0, i);
+        }
+        return stack;
+    }
+
+    private static FlowLayoutPanel CreateHorizontalRow(params Control[] items)
+    {
+        var flow = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        foreach (var item in items) flow.Controls.Add(item);
+        return flow;
+    }
+
+    private static TableLayoutPanel CreateTwoColGrid(int leftColWidth)
+    {
+        var grid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, leftColWidth));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        return grid;
+    }
+
+    private static void AddGridRow(TableLayoutPanel grid, Control left, Control right)
+    {
+        left.Margin = new Padding(0, 8, 12, 8);
+        right.Margin = new Padding(0, 4, 0, 8);
+        int row = grid.RowCount++;
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.Controls.Add(left, 0, row);
+        grid.Controls.Add(right, 1, row);
+    }
+
+    private static Label CreateRowLabel(string text) => new()
+    {
+        Text = text,
+        ForeColor = Theme.TextSecondary,
+        Font = Theme.FontBodyBold,
+        AutoSize = true,
+        Anchor = AnchorStyles.Left
+    };
+
+    private static Label CreateInlineUnit(string text) => new()
+    {
+        Text = text,
+        ForeColor = Theme.TextSecondary,
+        Font = Theme.FontBody,
+        AutoSize = true,
+        Padding = new Padding(2, 5, 0, 0)
+    };
+
+    private static Label CreateSideStatusLabel(string text, Color color) => new()
     {
         Text = text,
         ForeColor = color,
-        BackColor = Theme.BgControl,
-        Font = Theme.FontBodyBold,
+        Font = Theme.FontSmall,
         AutoSize = true,
-        Padding = new Padding(9, 5, 9, 5),
-        Margin = new Padding(0, 0, 7, 4)
+        Margin = new Padding(0, 2, 0, 3)
     };
 
-    private static Button CreateNavButton(string text, bool active)
+    private static Button CreateSidebarNavButton(string text, bool active)
+    {
+        var btn = new Button
+        {
+            Text = "  " + text,
+            Width = 198,
+            Height = 40,
+            TextAlign = ContentAlignment.MiddleLeft,
+            FlatStyle = FlatStyle.Flat,
+            Font = Theme.FontBodyBold,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        StyleSidebarButton(btn, active);
+        return btn;
+    }
+
+    private static void StyleSidebarButton(Button btn, bool active)
+    {
+        btn.BackColor = active ? Color.FromArgb(34, Theme.AccentCyan) : Color.Transparent;
+        btn.ForeColor = active ? Theme.TextPrimary : Theme.TextSecondary;
+        btn.FlatAppearance.BorderColor = active ? Theme.AccentCyan : Color.Transparent;
+        btn.FlatAppearance.BorderSize = active ? 1 : 0;
+        btn.FlatAppearance.MouseOverBackColor = active ? Color.FromArgb(42, Theme.AccentCyan) : Theme.BgCard;
+    }
+
+    private static Button CreateMiniSimButton(string text, Action onClick)
     {
         var btn = new Button
         {
             Text = text,
-            Height = 32,
-            AutoSize = true,
-            Padding = new Padding(10, 0, 10, 0),
+            Width = 178,
+            Height = 28,
             FlatStyle = FlatStyle.Flat,
-            Font = Theme.FontBodyBold,
+            BackColor = Theme.BgControl,
+            ForeColor = Theme.TextPrimary,
+            Font = Theme.FontSmall,
             Cursor = Cursors.Hand,
-            Margin = new Padding(0, 0, 6, 0)
+            Margin = new Padding(0, 0, 0, 4)
         };
-        StyleNavButton(btn, active);
+        btn.FlatAppearance.BorderColor = Theme.Border;
+        btn.Click += (_, _) => onClick();
         return btn;
     }
-
-    private static void StyleNavButton(Button btn, bool active)
-    {
-        btn.BackColor = active ? Color.FromArgb(35, Theme.AccentCyan) : Theme.BgCard;
-        btn.ForeColor = active ? Theme.TextPrimary : Theme.TextSecondary;
-        btn.FlatAppearance.BorderColor = active ? Theme.AccentCyan : Theme.Border;
-        btn.FlatAppearance.BorderSize = 1;
-    }
-
-    private static Panel CreateSpacer() => new() { Dock = DockStyle.Top, Height = 10, BackColor = Color.Transparent };
 
     protected override void Dispose(bool disposing)
     {

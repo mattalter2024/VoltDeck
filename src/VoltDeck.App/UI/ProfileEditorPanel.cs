@@ -4,8 +4,8 @@ using VoltDeck.Core.Models;
 namespace VoltDeck.App.UI;
 
 /// <summary>
-/// Editor panel for configuring either the Plugged In (AC) or On Battery (DC) hardware profile,
-/// including GPU mode, NVIDIA TGP cap (calibrated for AERO X16 85W), display power, and keyboard backlight color/timeout.
+/// Spacious, DPI-safe editor panel for configuring On-Power (AC) or Off-Power (Battery) profiles,
+/// cleanly grouped into Graphics, Display, Keyboard, and System Power sections.
 /// </summary>
 internal sealed class ProfileEditorPanel : Panel
 {
@@ -24,7 +24,6 @@ internal sealed class ProfileEditorPanel : Panel
     private readonly CheckBox _applySleepCheck;
     private readonly ComboBox _sleepCombo;
 
-    // Keyboard backlight per-profile controls
     private readonly CheckBox _applyKbCheck;
     private readonly ComboBox _kbModeCombo;
     private readonly Button _kbColorBtn;
@@ -67,62 +66,64 @@ internal sealed class ProfileEditorPanel : Panel
 
     public ProfileEditorPanel(IReadOnlyList<int> supportedRates)
     {
-        BackColor = Theme.BgCard;
-        Dock = DockStyle.Fill;
-        AutoScroll = true;
-        Padding = new Padding(10);
+        BackColor = Color.Transparent;
+        Dock = DockStyle.Top;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(0, 4, 0, 4);
 
         var grid = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
             BackColor = Color.Transparent
         };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        // 1. GPU Mode
-        _gpuModeCombo = Theme.CreateDarkComboBox();
-        _gpuModeCombo.Width = 285;
+        // --- GRAPHICS ---
+        AddSectionHeader(grid, "GRAPHICS");
+
+        _gpuModeCombo = Theme.CreateDarkComboBox(295);
         _gpuModeCombo.Items.AddRange(
         [
-            "Eco (Disable Discrete GPU)",
-            "Standard (Hybrid / Optimus)",
-            "Performance (dGPU Priority)"
+            "Eco  (Disable Discrete GPU)",
+            "Standard  (Hybrid / Optimus)",
+            "Performance  (dGPU Priority)"
         ]);
         _gpuModeCombo.SelectedIndexChanged += (_, _) => UpdateEnabledStates();
         AddRow(grid, "Discrete GPU Mode", _gpuModeCombo);
 
-        // 2. Optional NVIDIA Power Limit (AERO X16 85W max TGP)
-        _applyGpuPlCheck = Theme.CreateDarkCheckBox("Cap NVIDIA GPU TGP (W)");
+        _applyGpuPlCheck = Theme.CreateDarkCheckBox("Cap NVIDIA GPU TGP");
         _applyGpuPlCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
         _gpuPlNumeric = new NumericUpDown
         {
             Minimum = 25,
             Maximum = 175,
             Value = AeroX16Spec.DefaultGpuMaxTgpWatts,
-            Width = 76,
+            Width = 80,
             BackColor = Theme.BgControl,
             ForeColor = Theme.TextPrimary,
             Font = Theme.FontBody
         };
-        AddRowControl(grid, _applyGpuPlCheck, WrapInline(_gpuPlNumeric, CreateUnitLabel("W (AERO X16 range: 35–85 W)")));
+        AddRowControl(grid, _applyGpuPlCheck, WrapInline(_gpuPlNumeric, CreateUnitLabel("Watts  (AERO X16 range: 35–85 W)")));
 
-        // 3. Display Refresh Rate
+        // --- DISPLAY ---
+        AddSectionHeader(grid, "DISPLAY POWER");
+
         _applyHzCheck = Theme.CreateDarkCheckBox("Switch Refresh Rate");
         _applyHzCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
         _useMaxHzCheck = Theme.CreateDarkCheckBox("Use Native Max (165 Hz)");
         _useMaxHzCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
-        _hzCombo = Theme.CreateDarkComboBox();
-        _hzCombo.Width = 92;
+        _hzCombo = Theme.CreateDarkComboBox(105);
         var rates = supportedRates.Count > 0 ? supportedRates : new[] { 60, 165 };
         foreach (var r in rates.Distinct().OrderBy(x => x))
             _hzCombo.Items.Add($"{r} Hz");
         if (_hzCombo.Items.Count > 0) _hzCombo.SelectedIndex = 0;
         AddRowControl(grid, _applyHzCheck, WrapInline(_hzCombo, _useMaxHzCheck));
 
-        // 4. Display Brightness
         _applyBrightnessCheck = Theme.CreateDarkCheckBox("Adjust Screen Brightness");
         _applyBrightnessCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
         _brightnessSlider = new TrackBar
@@ -131,8 +132,8 @@ internal sealed class ProfileEditorPanel : Panel
             Maximum = 100,
             Value = 75,
             TickFrequency = 10,
-            Width = 190,
-            Height = 26,
+            Width = 220,
+            Height = 30,
             BackColor = Theme.BgCard
         };
         _brightnessValueLabel = new Label
@@ -141,26 +142,25 @@ internal sealed class ProfileEditorPanel : Panel
             ForeColor = Theme.AccentCyan,
             Font = Theme.FontBodyBold,
             AutoSize = true,
-            Padding = new Padding(4, 5, 0, 0)
+            Padding = new Padding(8, 6, 0, 0)
         };
         _brightnessSlider.ValueChanged += (_, _) => _brightnessValueLabel.Text = $"{_brightnessSlider.Value}%";
         AddRowControl(grid, _applyBrightnessCheck, WrapInline(_brightnessSlider, _brightnessValueLabel));
 
-        // 5. Display Sleep Timeout
         _applySleepCheck = Theme.CreateDarkCheckBox("Display Sleep Timeout");
         _applySleepCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
-        _sleepCombo = Theme.CreateDarkComboBox();
-        _sleepCombo.Width = 140;
+        _sleepCombo = Theme.CreateDarkComboBox(160);
         foreach (var p in SleepPresets) _sleepCombo.Items.Add(p.Label);
         _sleepCombo.SelectedIndex = 3;
         AddRowControl(grid, _applySleepCheck, _sleepCombo);
 
-        // 6. Keyboard Backlight Color, Brightness & Idle Timeout
-        _applyKbCheck = Theme.CreateDarkCheckBox("Keyboard Backlight & Timeout");
+        // --- KEYBOARD ---
+        AddSectionHeader(grid, "KEYBOARD BACKLIGHT");
+
+        _applyKbCheck = Theme.CreateDarkCheckBox("Apply Keyboard RGB");
         _applyKbCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
 
-        _kbModeCombo = Theme.CreateDarkComboBox();
-        _kbModeCombo.Width = 112;
+        _kbModeCombo = Theme.CreateDarkComboBox(135);
         _kbModeCombo.Items.AddRange(["Off", "Static", "Breathing", "Rainbow", "GPU Status"]);
         _kbModeCombo.SelectedIndex = 1;
         _kbModeCombo.SelectedIndexChanged += (_, _) => UpdateEnabledStates();
@@ -168,11 +168,12 @@ internal sealed class ProfileEditorPanel : Panel
         _kbColorBtn = new Button
         {
             Text = "",
-            Width = 32,
-            Height = 25,
+            Width = 36,
+            Height = 28,
             FlatStyle = FlatStyle.Flat,
             Cursor = Cursors.Hand,
-            BackColor = Theme.AccentCyan
+            BackColor = Theme.AccentCyan,
+            Margin = new Padding(8, 0, 8, 0)
         };
         _kbColorBtn.FlatAppearance.BorderColor = Theme.Border;
         _kbColorBtn.Click += (_, _) => PickKeyboardColor();
@@ -183,42 +184,36 @@ internal sealed class ProfileEditorPanel : Panel
             Maximum = 100,
             Value = 80,
             Increment = 10,
-            Width = 56,
+            Width = 64,
             BackColor = Theme.BgControl,
             ForeColor = Theme.TextPrimary,
             Font = Theme.FontBody
         };
+        AddRowControl(grid, _applyKbCheck, WrapInline(_kbModeCombo, _kbColorBtn, _kbBrightnessNum, CreateUnitLabel("% brightness")));
 
-        _kbTimeoutCombo = Theme.CreateDarkComboBox();
-        _kbTimeoutCombo.Width = 86;
+        _kbTimeoutCombo = Theme.CreateDarkComboBox(135);
         foreach (var t in KeyboardTimeoutPresets) _kbTimeoutCombo.Items.Add(t.Label);
         _kbTimeoutCombo.SelectedIndex = 2;
+        AddRow(grid, "Keyboard Idle Timeout", _kbTimeoutCombo);
 
-        AddRowControl(grid, _applyKbCheck, WrapInline(
-            _kbModeCombo,
-            _kbColorBtn,
-            _kbBrightnessNum,
-            CreateUnitLabel("% | Idle:"),
-            _kbTimeoutCombo));
+        // --- SYSTEM POWER ---
+        AddSectionHeader(grid, "WINDOWS POWER");
 
-        // 7. Windows Power Plan
         _applyPlanCheck = Theme.CreateDarkCheckBox("Windows Power Plan");
         _applyPlanCheck.CheckedChanged += (_, _) => UpdateEnabledStates();
-        _planCombo = Theme.CreateDarkComboBox();
-        _planCombo.Width = 175;
+        _planCombo = Theme.CreateDarkComboBox(200);
         _planCombo.Items.AddRange(["Power Saver", "Balanced", "High Performance"]);
         _planCombo.SelectedIndex = 1;
         AddRowControl(grid, _applyPlanCheck, _planCombo);
 
         // Apply now action
-        _applyNowButton = Theme.CreateActionButton("Test & Apply This Profile Now", Theme.AccentCyan);
-        _applyNowButton.Width = 230;
-        _applyNowButton.Margin = new Padding(0, 8, 0, 4);
+        _applyNowButton = Theme.CreateActionButton("Test & Apply This Profile Now", Theme.AccentCyan, height: 38);
+        _applyNowButton.Margin = new Padding(0, 14, 0, 4);
         _applyNowButton.Click += (_, _) => ApplyNowClicked?.Invoke(this, EventArgs.Empty);
 
-        grid.RowCount++;
+        int btnRow = grid.RowCount++;
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        grid.Controls.Add(_applyNowButton, 1, grid.RowCount - 1);
+        grid.Controls.Add(_applyNowButton, 1, btnRow);
 
         Controls.Add(grid);
     }
@@ -359,24 +354,39 @@ internal sealed class ProfileEditorPanel : Panel
         _kbTimeoutCombo.SelectedIndex = 0;
     }
 
+    private static void AddSectionHeader(TableLayoutPanel grid, string heading)
+    {
+        var lbl = new Label
+        {
+            Text = heading,
+            ForeColor = Theme.TextMuted,
+            Font = Theme.FontSmall,
+            AutoSize = true,
+            Margin = new Padding(0, grid.RowCount == 0 ? 4 : 14, 0, 4)
+        };
+        int row = grid.RowCount++;
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.Controls.Add(lbl, 0, row);
+        grid.SetColumnSpan(lbl, 2);
+    }
+
     private static void AddRow(TableLayoutPanel grid, string labelText, Control rightControl)
     {
         var lbl = new Label
         {
             Text = labelText,
-            ForeColor = Theme.TextPrimary,
+            ForeColor = Theme.TextSecondary,
             Font = Theme.FontBodyBold,
             AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 6, 8, 6)
+            Anchor = AnchorStyles.Left
         };
         AddRowControl(grid, lbl, rightControl);
     }
 
     private static void AddRowControl(TableLayoutPanel grid, Control left, Control right)
     {
-        left.Margin = new Padding(0, 5, 8, 5);
-        right.Margin = new Padding(0, 4, 0, 4);
+        left.Margin = new Padding(0, 8, 12, 8);
+        right.Margin = new Padding(0, 5, 0, 8);
         int row = grid.RowCount++;
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.Controls.Add(left, 0, row);
@@ -390,7 +400,7 @@ internal sealed class ProfileEditorPanel : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            WrapContents = true,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
@@ -404,6 +414,6 @@ internal sealed class ProfileEditorPanel : Panel
         ForeColor = Theme.TextSecondary,
         Font = Theme.FontSmall,
         AutoSize = true,
-        Padding = new Padding(4, 5, 4, 0)
+        Padding = new Padding(6, 6, 4, 0)
     };
 }
