@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VoltDeck.App/VoltDeck.App.csproj" />
+    <Project Path="src/VoltDeck.Core/VoltDeck.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VoltDeck.Core.Tests/VoltDeck.Core.Tests.csproj" />
+  </Folder>
+</Solution>

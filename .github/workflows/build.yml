@@ -1,0 +1,37 @@
+name: Build & Test VoltDeck
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run unit tests
+        run: dotnet test --configuration Release --verbosity normal
+
+      - name: Publish Windows x64 single-file binary
+        run: >
+          dotnet publish src/VoltDeck.App/VoltDeck.App.csproj
+          -c Release -r win-x64
+          -p:SelfContained=false
+          -p:PublishSingleFile=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -o dist/win-x64
+
+      - name: Upload VoltDeck artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoltDeck-win-x64
+          path: dist/win-x64/VoltDeck.exe
