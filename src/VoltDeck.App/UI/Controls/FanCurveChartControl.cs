@@ -23,6 +23,7 @@ internal sealed class FanCurveChartControl : Control
     private List<FanCurvePoint> _points = FanCurveSettings.CreateBalancedCpuCurve();
     private Color _accentColor = Theme.AccentCyan;
     private bool _isGpuCurve;
+    private bool _readOnly;
     private double? _liveTempC;
     private int _hoveredIndex = -1;
     private int _draggingIndex = -1;
@@ -39,11 +40,27 @@ internal sealed class FanCurveChartControl : Control
         BackColor = Theme.BgWindow;
         ForeColor = Theme.TextPrimary;
         Height = 248;
-        MinimumSize = new Size(420, 210);
+        MinimumSize = new Size(220, 140);
         Cursor = Cursors.Default;
     }
 
     public event EventHandler? CurveChanged;
+
+    public bool ReadOnly
+    {
+        get => _readOnly;
+        set
+        {
+            _readOnly = value;
+            if (value)
+            {
+                _hoveredIndex = -1;
+                _draggingIndex = -1;
+                Cursor = Cursors.Default;
+            }
+            Invalidate();
+        }
+    }
 
     public bool IsGpuCurve
     {
@@ -84,7 +101,7 @@ internal sealed class FanCurveChartControl : Control
     private RectangleF GetPlotRect()
     {
         float w = Math.Max(80, Width - PadLeft - PadRight);
-        float h = Math.Max(80, Height - PadTop - PadBottom);
+        float h = Math.Max(60, Height - PadTop - PadBottom);
         return new RectangleF(PadLeft, PadTop, w, h);
     }
 
@@ -109,7 +126,7 @@ internal sealed class FanCurveChartControl : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button != MouseButtons.Left) return;
+        if (_readOnly || e.Button != MouseButtons.Left) return;
 
         var idx = FindHitNode(e.Location);
         if (idx >= 0)
@@ -123,6 +140,7 @@ internal sealed class FanCurveChartControl : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_readOnly) return;
         if (_draggingIndex >= 0 && _draggingIndex < _points.Count)
         {
             var plot = GetPlotRect();

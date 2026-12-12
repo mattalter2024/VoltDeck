@@ -208,7 +208,7 @@ internal static class Program
             using var orchestrator = new ProfileOrchestrator(gpu, display, power, settingsStore, kbEngine, tuning, fanEngine);
             using var form = new MainForm(orchestrator, gpu, display, power, preCheckSvc, report, simBackend: null);
             form.RunSmokeCheck();
-            lines.Add("Real MainForm construction, all 8 pages, and RefreshHardwareState: OK");
+            lines.Add("Real MainForm construction, all 9 pages (including Overview), and RefreshHardwareState: OK");
         }
 
         // Pass 2: Simulated AERO X16 hardware (exercises active dGPU, fan curves, thermal probes, tuning, and RGB)

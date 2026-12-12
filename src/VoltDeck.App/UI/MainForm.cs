@@ -36,7 +36,10 @@ internal sealed class MainForm : Form
     private readonly Button[] _navButtons;
     private readonly Control[] _pages;
 
-    // Page 0: GPU Control
+    // Page 0: Overview
+    private readonly OverviewPanel _overviewPage;
+
+    // Page 1: GPU Control
     private readonly SegmentedButtonGroup<GpuMode> _gpuModeSelector;
     private readonly Label _gpuSafetyLabel;
     private readonly Label _gpuAdaptersLabel;
@@ -165,8 +168,9 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Left,
             Width = 232,
+            AutoScroll = true,
             BackColor = Theme.BgSidebar,
-            Padding = new Padding(16, 18, 16, 16)
+            Padding = new Padding(16, 16, 16, 14)
         };
 
         var sidebarStack = new TableLayoutPanel
@@ -264,6 +268,7 @@ internal sealed class MainForm : Form
 
         var navLabels = new[]
         {
+            "Overview",
             "GPU Control",
             "Fans & Temps",
             "Display & Power",
@@ -280,7 +285,7 @@ internal sealed class MainForm : Form
             var btn = CreateSidebarNavButton(navLabels[i], active: i == 0);
             btn.Click += (_, _) =>
             {
-                if (idx == 6) RefreshGigabyteServices();
+                if (idx == 7) RefreshGigabyteServices();
                 ShowPage(idx);
             };
             _navButtons[i] = btn;
@@ -923,8 +928,9 @@ internal sealed class MainForm : Form
         logPage.Controls.Add(logHdr);
 
         // ==========================================================
-        // PAGE 1: FANS & TEMPERATURE PROBES
+        // PAGE 0: SYSTEM OVERVIEW & PAGE 2: FANS & TEMPERATURE PROBES
         // ==========================================================
+        _overviewPage = new OverviewPanel { Visible = true };
         _fansPage = new FansAndThermalPanel { Visible = false };
         _fansPage.LoadSettings(_orchestrator.Settings.Fans);
         _fansPage.ApplyFanSettingsRequested += (_, fanCfg) =>
@@ -946,8 +952,48 @@ internal sealed class MainForm : Form
             SetFooter("Refreshed fan RPM and temperature probes.");
         };
 
-        _pages = [gpuPage, _fansPage, displayPage, kbPage, profilesPage, _tuningPage, toolsPage, logPage];
+        _pages = [_overviewPage, gpuPage, _fansPage, displayPage, kbPage, profilesPage, _tuningPage, toolsPage, logPage];
         foreach (var page in _pages) contentHost.Controls.Add(page);
+
+        _overviewPage.NavigateToPageRequested += (_, pageIdx) =>
+        {
+            if (pageIdx == 7) RefreshGigabyteServices();
+            if (pageIdx >= 0 && pageIdx < _pages.Length) ShowPage(pageIdx);
+        };
+        _overviewPage.GpuModeSelected += async (_, mode) =>
+        {
+            var res = await _orchestrator.ApplyManualGpuModeAsync(mode);
+            SetFooter(res.Message, !res.Success);
+            RefreshHardwareState();
+        };
+        _overviewPage.FanModeSelected += (_, mode) =>
+        {
+            var res = _orchestrator.ApplyManualFanMode(mode);
+            _fansPage.LoadSettings(_orchestrator.Settings.Fans);
+            SetFooter(res.Message, !res.Success);
+            RefreshThermalTelemetry();
+        };
+        _overviewPage.ApplyProfileRequested += async (_, source) =>
+        {
+            var prof = source == PowerSource.OnBattery
+                ? _orchestrator.Settings.OnBatteryProfile
+                : _orchestrator.Settings.PluggedInProfile;
+            var res = await _orchestrator.ApplyProfileAsync(prof, source, "Overview Quick Action", clearManualOverride: true);
+            SetFooter(res.Succeeded ? $"Applied {prof.Name} profile." : string.Join(" | ", res.Errors), !res.Succeeded);
+            RefreshHardwareState();
+        };
+        _overviewPage.RestoreAutoFansRequested += (_, _) =>
+        {
+            var res = _orchestrator.RestoreAutoFans();
+            _fansPage.LoadSettings(_orchestrator.Settings.Fans);
+            SetFooter(res.Message, !res.Success);
+            RefreshThermalTelemetry();
+        };
+        _overviewPage.RefreshRequested += (_, _) =>
+        {
+            RefreshHardwareState();
+            SetFooter("Refreshed live telemetry and current settings.");
+        };
 
         Controls.Add(contentHost);
         Controls.Add(divider);
@@ -1145,7 +1191,24 @@ internal sealed class MainForm : Form
             SelectSleepOption(activeSleepMin);
 
             _powerPlanSelector.SetSelected(power.ActivePowerPlan, raiseEvent: false);
-            RefreshThermalTelemetry();
+
+            var thermalSnap = _orchestrator.FanEngine?.RefreshNow();
+            if (thermalSnap is not null)
+            {
+                ApplyThermalSnapshotToUi(thermalSnap);
+            }
+
+            _overviewPage.UpdateOverview(
+                power,
+                adapters,
+                gpuMode,
+                display,
+                _orchestrator.KeyboardEngine?.GetCurrentSettings(),
+                _orchestrator.KeyboardEngine?.GetStatus(),
+                thermalSnap,
+                _orchestrator.Settings,
+                _preCheckReport,
+                _orchestrator.IsManualOverrideActive);
 
             var iconState = (gpuMode, power.PowerSource);
             if (_lastIconState != iconState)
@@ -1205,6 +1268,12 @@ internal sealed class MainForm : Form
         }
 
         _fansPage.UpdateTelemetry(snap);
+        _overviewPage.UpdateThermalAndFanSection(
+            snap,
+            _gpuController.GetAdapters(),
+            _gpuController.GetCurrentGpuMode(),
+            _orchestrator.Settings.Fans,
+            _preCheckReport);
     }
 
     internal void RunSmokeCheck()
@@ -1579,12 +1648,12 @@ internal sealed class MainForm : Form
         {
             Text = "  " + text,
             Width = 198,
-            Height = 40,
+            Height = 36,
             TextAlign = ContentAlignment.MiddleLeft,
             FlatStyle = FlatStyle.Flat,
             Font = Theme.FontBodyBold,
             Cursor = Cursors.Hand,
-            Margin = new Padding(0, 0, 0, 6)
+            Margin = new Padding(0, 0, 0, 4)
         };
         StyleSidebarButton(btn, active);
         return btn;
